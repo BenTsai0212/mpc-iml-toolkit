@@ -12,6 +12,12 @@ within that distance of it (`GROUP_DISTANCE` when given no value), which a nod o
 would reach with `learn-group`, or its nearest other groove when none is, and the
 spread of each descriptor over the grooves, so the fixed scale and threshold can be
 checked against recorded sessions.
+
+`--feel` (#294) adds one line per groove: its feel (`mpc_iml.grooves.feel`; time, four
+on the floor, hats, and the mean velocity of the hits in its bars, fills and pads 15
+and 16 left out, as a whole number) and its moves from the first groove of the
+recording (`home` for that groove, `none` when there are no moves). Not with `--json`:
+the `mpc-iml-grooves` document does not change.
 """
 
 import argparse
@@ -21,6 +27,7 @@ import sys
 from collections.abc import Sequence
 
 from mpc_iml.grooves import (
+    CONTROL_PADS,
     FREE_BARS,
     GROUP_DISTANCE,
     GROUP_SCALE,
@@ -34,6 +41,7 @@ from mpc_iml.grooves import (
     descriptor_distance,
     rhythm_descriptors,
 )
+from mpc_iml.grooves.feel import Feel, feel, moves, weight
 from mpc_iml.grooves.offline import Bar, Result, Section, descriptor_reach, document, track
 from mpc_iml.recording import RecordingFormatError, read_recording
 
@@ -77,6 +85,11 @@ def build_parser() -> argparse.ArgumentParser:
         nargs="?",
         const=GROUP_DISTANCE,
         help=f"also list the grooves a nod reaches at this distance (default: {GROUP_DISTANCE})",
+    )
+    parser.add_argument(
+        "--feel",
+        action="store_true",
+        help="also list each groove's feel and its moves from the first groove",
     )
     parser.add_argument(
         "--beats-per-bar", type=int, default=4, help="quarter notes per bar (only 4)"
@@ -147,6 +160,35 @@ def format_reach(grooves: Sequence[Groove], distance: float) -> list[str]:
     return lines
 
 
+def groove_feel(result: Result, groove: Groove) -> Feel:
+    """The feel of `groove`'s prototype, weighed by the velocities of the hits in its
+    bars (fills left out, pads 15 and 16 too)."""
+    velocities = (
+        hit.velocity
+        for bar in result.bars
+        if bar.kind == "groove" and bar.groove == groove.id
+        for hit in bar.hits
+        if hit.pad not in CONTROL_PADS
+    )
+    return feel(groove.prototype, weight(velocities))
+
+
+def format_feel(result: Result) -> list[str]:
+    """One line per groove: its feel and its moves from the first groove."""
+    feels = [(g.id, groove_feel(result, g)) for g in result.grooves]
+    lines = []
+    for n, (i, f) in enumerate(feels):
+        found = moves(feels[0][1], f)
+        said = "home" if n == 0 else " ".join(found) or "none"
+        floor = "yes" if f.four_on_floor else "no"
+        heft = "-" if f.weight is None else f"{f.weight:.0f}"
+        lines.append(
+            f"groove {i}  time {f.time}  four on the floor {floor}  hats {f.hats}"
+            f"  weight {heft}  moves: {said}"
+        )
+    return lines
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     if args.beats_per_bar != 4:
@@ -157,6 +199,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 2
     if args.group_distance is not None and (args.json or args.group_distance < 0):
         print("error: --group-distance is at least 0 and not with --json", file=sys.stderr)
+        return 2
+    if args.feel and args.json:
+        print("error: --feel is not with --json", file=sys.stderr)
         return 2
     try:
         recording = read_recording(args.path)
@@ -170,6 +215,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         lines = format_result(result)
         if args.group_distance is not None:
             lines += ["", *format_reach(result.grooves, args.group_distance)]
+        if args.feel and result.grooves:
+            lines += ["", *format_feel(result)]
         print("\n".join(lines))
     return 0
 
