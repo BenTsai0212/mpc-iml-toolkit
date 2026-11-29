@@ -44,3 +44,4 @@
 | [0004](0004-improvisation-and-ai-initiative.md) | Improvisation and AI initiative | Accepted |
 | [0005](0005-drum-led-ensemble.md) | Drum-led ensemble | Accepted |
 | [0006](0006-sounds-for-the-band.md) | Sounds for the band | Accepted |
+| [0007](0007-a-set-to-play-through.md) | A set to play through | Accepted |
