@@ -1,0 +1,454 @@
+{"type": "header", "format": "mpc-iml-recording", "format_version": 1, "toolkit_version": "0.1.0", "device": "MPC Sample", "firmware": "1.3.0", "settings": {}}
+{"t": 0.0, "type": "midi", "bytes": [250]}
+{"t": 0.0, "type": "midi", "bytes": [248]}
+{"t": 0.0, "type": "midi", "kind": "note_on", "channel": 1, "note": 36, "value": 80}
+{"t": 0.0, "type": "midi", "kind": "note_on", "channel": 1, "note": 38, "value": 80}
+{"t": 0.020833, "type": "midi", "bytes": [248]}
+{"t": 0.041666, "type": "midi", "bytes": [248]}
+{"t": 0.062499, "type": "midi", "bytes": [248]}
+{"t": 0.083332, "type": "midi", "bytes": [248]}
+{"t": 0.104165, "type": "midi", "bytes": [248]}
+{"t": 0.124998, "type": "midi", "bytes": [248]}
+{"t": 0.145831, "type": "midi", "bytes": [248]}
+{"t": 0.166664, "type": "midi", "bytes": [248]}
+{"t": 0.187497, "type": "midi", "bytes": [248]}
+{"t": 0.20833, "type": "midi", "bytes": [248]}
+{"t": 0.229163, "type": "midi", "bytes": [248]}
+{"t": 0.249996, "type": "midi", "bytes": [248]}
+{"t": 0.249996, "type": "midi", "kind": "note_on", "channel": 1, "note": 38, "value": 80}
+{"t": 0.270829, "type": "midi", "bytes": [248]}
+{"t": 0.291662, "type": "midi", "bytes": [248]}
+{"t": 0.312495, "type": "midi", "bytes": [248]}
+{"t": 0.333328, "type": "midi", "bytes": [248]}
+{"t": 0.354161, "type": "midi", "bytes": [248]}
+{"t": 0.374994, "type": "midi", "bytes": [248]}
+{"t": 0.395827, "type": "midi", "bytes": [248]}
+{"t": 0.41666, "type": "midi", "bytes": [248]}
+{"t": 0.437493, "type": "midi", "bytes": [248]}
+{"t": 0.458326, "type": "midi", "bytes": [248]}
+{"t": 0.479159, "type": "midi", "bytes": [248]}
+{"t": 0.499992, "type": "midi", "bytes": [248]}
+{"t": 0.499992, "type": "midi", "kind": "note_on", "channel": 1, "note": 37, "value": 80}
+{"t": 0.499992, "type": "midi", "kind": "note_on", "channel": 1, "note": 38, "value": 80}
+{"t": 0.520825, "type": "midi", "bytes": [248]}
+{"t": 0.541658, "type": "midi", "bytes": [248]}
+{"t": 0.562491, "type": "midi", "bytes": [248]}
+{"t": 0.583324, "type": "midi", "bytes": [248]}
+{"t": 0.604157, "type": "midi", "bytes": [248]}
+{"t": 0.62499, "type": "midi", "bytes": [248]}
+{"t": 0.645823, "type": "midi", "bytes": [248]}
+{"t": 0.666656, "type": "midi", "bytes": [248]}
+{"t": 0.687489, "type": "midi", "bytes": [248]}
+{"t": 0.708322, "type": "midi", "bytes": [248]}
+{"t": 0.729155, "type": "midi", "bytes": [248]}
+{"t": 0.749988, "type": "midi", "bytes": [248]}
+{"t": 0.749988, "type": "midi", "kind": "note_on", "channel": 1, "note": 38, "value": 80}
+{"t": 0.770821, "type": "midi", "bytes": [248]}
+{"t": 0.791654, "type": "midi", "bytes": [248]}
+{"t": 0.812487, "type": "midi", "bytes": [248]}
+{"t": 0.83332, "type": "midi", "bytes": [248]}
+{"t": 0.854153, "type": "midi", "bytes": [248]}
+{"t": 0.874986, "type": "midi", "bytes": [248]}
+{"t": 0.895819, "type": "midi", "bytes": [248]}
+{"t": 0.916652, "type": "midi", "bytes": [248]}
+{"t": 0.937485, "type": "midi", "bytes": [248]}
+{"t": 0.958318, "type": "midi", "bytes": [248]}
+{"t": 0.979151, "type": "midi", "bytes": [248]}
+{"t": 0.999984, "type": "midi", "bytes": [248]}
+{"t": 0.999984, "type": "midi", "kind": "note_on", "channel": 1, "note": 38, "value": 80}
+{"t": 1.020817, "type": "midi", "bytes": [248]}
+{"t": 1.04165, "type": "midi", "bytes": [248]}
+{"t": 1.062483, "type": "midi", "bytes": [248]}
+{"t": 1.083316, "type": "midi", "bytes": [248]}
+{"t": 1.104149, "type": "midi", "bytes": [248]}
+{"t": 1.124982, "type": "midi", "bytes": [248]}
+{"t": 1.145815, "type": "midi", "bytes": [248]}
+{"t": 1.166648, "type": "midi", "bytes": [248]}
+{"t": 1.187481, "type": "midi", "bytes": [248]}
+{"t": 1.208314, "type": "midi", "bytes": [248]}
+{"t": 1.229147, "type": "midi", "bytes": [248]}
+{"t": 1.24998, "type": "midi", "bytes": [248]}
+{"t": 1.24998, "type": "midi", "kind": "note_on", "channel": 1, "note": 36, "value": 80}
+{"t": 1.24998, "type": "midi", "kind": "note_on", "channel": 1, "note": 38, "value": 80}
+{"t": 1.270813, "type": "midi", "bytes": [248]}
+{"t": 1.291646, "type": "midi", "bytes": [248]}
+{"t": 1.312479, "type": "midi", "bytes": [248]}
+{"t": 1.333312, "type": "midi", "bytes": [248]}
+{"t": 1.354145, "type": "midi", "bytes": [248]}
+{"t": 1.374978, "type": "midi", "bytes": [248]}
+{"t": 1.395811, "type": "midi", "bytes": [248]}
+{"t": 1.416644, "type": "midi", "bytes": [248]}
+{"t": 1.437477, "type": "midi", "bytes": [248]}
+{"t": 1.45831, "type": "midi", "bytes": [248]}
+{"t": 1.479143, "type": "midi", "bytes": [248]}
+{"t": 1.499976, "type": "midi", "bytes": [248]}
+{"t": 1.499976, "type": "midi", "kind": "note_on", "channel": 1, "note": 37, "value": 80}
+{"t": 1.499976, "type": "midi", "kind": "note_on", "channel": 1, "note": 38, "value": 80}
+{"t": 1.520809, "type": "midi", "bytes": [248]}
+{"t": 1.541642, "type": "midi", "bytes": [248]}
+{"t": 1.562475, "type": "midi", "bytes": [248]}
+{"t": 1.583308, "type": "midi", "bytes": [248]}
+{"t": 1.604141, "type": "midi", "bytes": [248]}
+{"t": 1.624974, "type": "midi", "bytes": [248]}
+{"t": 1.645807, "type": "midi", "bytes": [248]}
+{"t": 1.66664, "type": "midi", "bytes": [248]}
+{"t": 1.687473, "type": "midi", "bytes": [248]}
+{"t": 1.708306, "type": "midi", "bytes": [248]}
+{"t": 1.729139, "type": "midi", "bytes": [248]}
+{"t": 1.749972, "type": "midi", "bytes": [248]}
+{"t": 1.749972, "type": "midi", "kind": "note_on", "channel": 1, "note": 38, "value": 80}
+{"t": 1.770805, "type": "midi", "bytes": [248]}
+{"t": 1.791638, "type": "midi", "bytes": [248]}
+{"t": 1.812471, "type": "midi", "bytes": [248]}
+{"t": 1.833304, "type": "midi", "bytes": [248]}
+{"t": 1.854137, "type": "midi", "bytes": [248]}
+{"t": 1.87497, "type": "midi", "bytes": [248]}
+{"t": 1.895803, "type": "midi", "bytes": [248]}
+{"t": 1.916636, "type": "midi", "bytes": [248]}
+{"t": 1.937469, "type": "midi", "bytes": [248]}
+{"t": 1.958302, "type": "midi", "bytes": [248]}
+{"t": 1.979135, "type": "midi", "bytes": [248]}
+{"t": 1.999968, "type": "midi", "bytes": [248]}
+{"t": 1.999968, "type": "midi", "kind": "note_on", "channel": 1, "note": 36, "value": 80}
+{"t": 1.999968, "type": "midi", "kind": "note_on", "channel": 1, "note": 38, "value": 80}
+{"t": 2.020801, "type": "midi", "bytes": [248]}
+{"t": 2.041634, "type": "midi", "bytes": [248]}
+{"t": 2.062467, "type": "midi", "bytes": [248]}
+{"t": 2.0833, "type": "midi", "bytes": [248]}
+{"t": 2.104133, "type": "midi", "bytes": [248]}
+{"t": 2.124966, "type": "midi", "bytes": [248]}
+{"t": 2.145799, "type": "midi", "bytes": [248]}
+{"t": 2.166632, "type": "midi", "bytes": [248]}
+{"t": 2.187465, "type": "midi", "bytes": [248]}
+{"t": 2.208298, "type": "midi", "bytes": [248]}
+{"t": 2.229131, "type": "midi", "bytes": [248]}
+{"t": 2.249964, "type": "midi", "bytes": [248]}
+{"t": 2.249964, "type": "midi", "kind": "note_on", "channel": 1, "note": 38, "value": 80}
+{"t": 2.270797, "type": "midi", "bytes": [248]}
+{"t": 2.29163, "type": "midi", "bytes": [248]}
+{"t": 2.312463, "type": "midi", "bytes": [248]}
+{"t": 2.333296, "type": "midi", "bytes": [248]}
+{"t": 2.354129, "type": "midi", "bytes": [248]}
+{"t": 2.374962, "type": "midi", "bytes": [248]}
+{"t": 2.395795, "type": "midi", "bytes": [248]}
+{"t": 2.416628, "type": "midi", "bytes": [248]}
+{"t": 2.437461, "type": "midi", "bytes": [248]}
+{"t": 2.458294, "type": "midi", "bytes": [248]}
+{"t": 2.479127, "type": "midi", "bytes": [248]}
+{"t": 2.49996, "type": "midi", "bytes": [248]}
+{"t": 2.49996, "type": "midi", "kind": "note_on", "channel": 1, "note": 37, "value": 80}
+{"t": 2.49996, "type": "midi", "kind": "note_on", "channel": 1, "note": 38, "value": 80}
+{"t": 2.520793, "type": "midi", "bytes": [248]}
+{"t": 2.541626, "type": "midi", "bytes": [248]}
+{"t": 2.562459, "type": "midi", "bytes": [248]}
+{"t": 2.583292, "type": "midi", "bytes": [248]}
+{"t": 2.604125, "type": "midi", "bytes": [248]}
+{"t": 2.624958, "type": "midi", "bytes": [248]}
+{"t": 2.645791, "type": "midi", "bytes": [248]}
+{"t": 2.666624, "type": "midi", "bytes": [248]}
+{"t": 2.687457, "type": "midi", "bytes": [248]}
+{"t": 2.70829, "type": "midi", "bytes": [248]}
+{"t": 2.729123, "type": "midi", "bytes": [248]}
+{"t": 2.749956, "type": "midi", "bytes": [248]}
+{"t": 2.749956, "type": "midi", "kind": "note_on", "channel": 1, "note": 38, "value": 80}
+{"t": 2.770789, "type": "midi", "bytes": [248]}
+{"t": 2.791622, "type": "midi", "bytes": [248]}
+{"t": 2.812455, "type": "midi", "bytes": [248]}
+{"t": 2.833288, "type": "midi", "bytes": [248]}
+{"t": 2.854121, "type": "midi", "bytes": [248]}
+{"t": 2.874954, "type": "midi", "bytes": [248]}
+{"t": 2.895787, "type": "midi", "bytes": [248]}
+{"t": 2.91662, "type": "midi", "bytes": [248]}
+{"t": 2.937453, "type": "midi", "bytes": [248]}
+{"t": 2.958286, "type": "midi", "bytes": [248]}
+{"t": 2.979119, "type": "midi", "bytes": [248]}
+{"t": 2.999952, "type": "midi", "bytes": [248]}
+{"t": 2.999952, "type": "midi", "kind": "note_on", "channel": 1, "note": 38, "value": 80}
+{"t": 3.020785, "type": "midi", "bytes": [248]}
+{"t": 3.041618, "type": "midi", "bytes": [248]}
+{"t": 3.062451, "type": "midi", "bytes": [248]}
+{"t": 3.083284, "type": "midi", "bytes": [248]}
+{"t": 3.104117, "type": "midi", "bytes": [248]}
+{"t": 3.12495, "type": "midi", "bytes": [248]}
+{"t": 3.145783, "type": "midi", "bytes": [248]}
+{"t": 3.166616, "type": "midi", "bytes": [248]}
+{"t": 3.187449, "type": "midi", "bytes": [248]}
+{"t": 3.208282, "type": "midi", "bytes": [248]}
+{"t": 3.229115, "type": "midi", "bytes": [248]}
+{"t": 3.249948, "type": "midi", "bytes": [248]}
+{"t": 3.249948, "type": "midi", "kind": "note_on", "channel": 1, "note": 36, "value": 80}
+{"t": 3.249948, "type": "midi", "kind": "note_on", "channel": 1, "note": 38, "value": 80}
+{"t": 3.270781, "type": "midi", "bytes": [248]}
+{"t": 3.291614, "type": "midi", "bytes": [248]}
+{"t": 3.312447, "type": "midi", "bytes": [248]}
+{"t": 3.33328, "type": "midi", "bytes": [248]}
+{"t": 3.354113, "type": "midi", "bytes": [248]}
+{"t": 3.374946, "type": "midi", "bytes": [248]}
+{"t": 3.395779, "type": "midi", "bytes": [248]}
+{"t": 3.416612, "type": "midi", "bytes": [248]}
+{"t": 3.437445, "type": "midi", "bytes": [248]}
+{"t": 3.458278, "type": "midi", "bytes": [248]}
+{"t": 3.479111, "type": "midi", "bytes": [248]}
+{"t": 3.499944, "type": "midi", "bytes": [248]}
+{"t": 3.499944, "type": "midi", "kind": "note_on", "channel": 1, "note": 37, "value": 80}
+{"t": 3.499944, "type": "midi", "kind": "note_on", "channel": 1, "note": 38, "value": 80}
+{"t": 3.520777, "type": "midi", "bytes": [248]}
+{"t": 3.54161, "type": "midi", "bytes": [248]}
+{"t": 3.562443, "type": "midi", "bytes": [248]}
+{"t": 3.583276, "type": "midi", "bytes": [248]}
+{"t": 3.604109, "type": "midi", "bytes": [248]}
+{"t": 3.624942, "type": "midi", "bytes": [248]}
+{"t": 3.645775, "type": "midi", "bytes": [248]}
+{"t": 3.666608, "type": "midi", "bytes": [248]}
+{"t": 3.687441, "type": "midi", "bytes": [248]}
+{"t": 3.708274, "type": "midi", "bytes": [248]}
+{"t": 3.729107, "type": "midi", "bytes": [248]}
+{"t": 3.74994, "type": "midi", "bytes": [248]}
+{"t": 3.74994, "type": "midi", "kind": "note_on", "channel": 1, "note": 38, "value": 80}
+{"t": 3.770773, "type": "midi", "bytes": [248]}
+{"t": 3.791606, "type": "midi", "bytes": [248]}
+{"t": 3.812439, "type": "midi", "bytes": [248]}
+{"t": 3.833272, "type": "midi", "bytes": [248]}
+{"t": 3.854105, "type": "midi", "bytes": [248]}
+{"t": 3.874938, "type": "midi", "bytes": [248]}
+{"t": 3.895771, "type": "midi", "bytes": [248]}
+{"t": 3.916604, "type": "midi", "bytes": [248]}
+{"t": 3.937437, "type": "midi", "bytes": [248]}
+{"t": 3.95827, "type": "midi", "bytes": [248]}
+{"t": 3.979103, "type": "midi", "bytes": [248]}
+{"t": 3.999936, "type": "midi", "bytes": [248]}
+{"t": 3.999936, "type": "midi", "kind": "note_on", "channel": 1, "note": 36, "value": 110}
+{"t": 3.999936, "type": "midi", "kind": "note_on", "channel": 1, "note": 38, "value": 110}
+{"t": 4.020769, "type": "midi", "bytes": [248]}
+{"t": 4.041602, "type": "midi", "bytes": [248]}
+{"t": 4.062435, "type": "midi", "bytes": [248]}
+{"t": 4.083268, "type": "midi", "bytes": [248]}
+{"t": 4.104101, "type": "midi", "bytes": [248]}
+{"t": 4.124934, "type": "midi", "bytes": [248]}
+{"t": 4.124934, "type": "midi", "kind": "note_on", "channel": 1, "note": 38, "value": 110}
+{"t": 4.145767, "type": "midi", "bytes": [248]}
+{"t": 4.1666, "type": "midi", "bytes": [248]}
+{"t": 4.187433, "type": "midi", "bytes": [248]}
+{"t": 4.208266, "type": "midi", "bytes": [248]}
+{"t": 4.229099, "type": "midi", "bytes": [248]}
+{"t": 4.249932, "type": "midi", "bytes": [248]}
+{"t": 4.249932, "type": "midi", "kind": "note_on", "channel": 1, "note": 38, "value": 110}
+{"t": 4.270765, "type": "midi", "bytes": [248]}
+{"t": 4.291598, "type": "midi", "bytes": [248]}
+{"t": 4.312431, "type": "midi", "bytes": [248]}
+{"t": 4.333264, "type": "midi", "bytes": [248]}
+{"t": 4.354097, "type": "midi", "bytes": [248]}
+{"t": 4.37493, "type": "midi", "bytes": [248]}
+{"t": 4.37493, "type": "midi", "kind": "note_on", "channel": 1, "note": 38, "value": 110}
+{"t": 4.395763, "type": "midi", "bytes": [248]}
+{"t": 4.416596, "type": "midi", "bytes": [248]}
+{"t": 4.437429, "type": "midi", "bytes": [248]}
+{"t": 4.458262, "type": "midi", "bytes": [248]}
+{"t": 4.479095, "type": "midi", "bytes": [248]}
+{"t": 4.499928, "type": "midi", "bytes": [248]}
+{"t": 4.499928, "type": "midi", "kind": "note_on", "channel": 1, "note": 36, "value": 110}
+{"t": 4.499928, "type": "midi", "kind": "note_on", "channel": 1, "note": 38, "value": 110}
+{"t": 4.520761, "type": "midi", "bytes": [248]}
+{"t": 4.541594, "type": "midi", "bytes": [248]}
+{"t": 4.562427, "type": "midi", "bytes": [248]}
+{"t": 4.58326, "type": "midi", "bytes": [248]}
+{"t": 4.604093, "type": "midi", "bytes": [248]}
+{"t": 4.624926, "type": "midi", "bytes": [248]}
+{"t": 4.624926, "type": "midi", "kind": "note_on", "channel": 1, "note": 38, "value": 110}
+{"t": 4.645759, "type": "midi", "bytes": [248]}
+{"t": 4.666592, "type": "midi", "bytes": [248]}
+{"t": 4.687425, "type": "midi", "bytes": [248]}
+{"t": 4.708258, "type": "midi", "bytes": [248]}
+{"t": 4.729091, "type": "midi", "bytes": [248]}
+{"t": 4.749924, "type": "midi", "bytes": [248]}
+{"t": 4.749924, "type": "midi", "kind": "note_on", "channel": 1, "note": 38, "value": 110}
+{"t": 4.770757, "type": "midi", "bytes": [248]}
+{"t": 4.79159, "type": "midi", "bytes": [248]}
+{"t": 4.812423, "type": "midi", "bytes": [248]}
+{"t": 4.833256, "type": "midi", "bytes": [248]}
+{"t": 4.854089, "type": "midi", "bytes": [248]}
+{"t": 4.874922, "type": "midi", "bytes": [248]}
+{"t": 4.874922, "type": "midi", "kind": "note_on", "channel": 1, "note": 38, "value": 110}
+{"t": 4.895755, "type": "midi", "bytes": [248]}
+{"t": 4.916588, "type": "midi", "bytes": [248]}
+{"t": 4.937421, "type": "midi", "bytes": [248]}
+{"t": 4.958254, "type": "midi", "bytes": [248]}
+{"t": 4.979087, "type": "midi", "bytes": [248]}
+{"t": 4.99992, "type": "midi", "bytes": [248]}
+{"t": 4.99992, "type": "midi", "kind": "note_on", "channel": 1, "note": 36, "value": 110}
+{"t": 4.99992, "type": "midi", "kind": "note_on", "channel": 1, "note": 37, "value": 110}
+{"t": 4.99992, "type": "midi", "kind": "note_on", "channel": 1, "note": 38, "value": 110}
+{"t": 5.020753, "type": "midi", "bytes": [248]}
+{"t": 5.041586, "type": "midi", "bytes": [248]}
+{"t": 5.062419, "type": "midi", "bytes": [248]}
+{"t": 5.083252, "type": "midi", "bytes": [248]}
+{"t": 5.104085, "type": "midi", "bytes": [248]}
+{"t": 5.124918, "type": "midi", "bytes": [248]}
+{"t": 5.124918, "type": "midi", "kind": "note_on", "channel": 1, "note": 38, "value": 110}
+{"t": 5.145751, "type": "midi", "bytes": [248]}
+{"t": 5.166584, "type": "midi", "bytes": [248]}
+{"t": 5.187417, "type": "midi", "bytes": [248]}
+{"t": 5.20825, "type": "midi", "bytes": [248]}
+{"t": 5.229083, "type": "midi", "bytes": [248]}
+{"t": 5.249916, "type": "midi", "bytes": [248]}
+{"t": 5.249916, "type": "midi", "kind": "note_on", "channel": 1, "note": 38, "value": 110}
+{"t": 5.270749, "type": "midi", "bytes": [248]}
+{"t": 5.291582, "type": "midi", "bytes": [248]}
+{"t": 5.312415, "type": "midi", "bytes": [248]}
+{"t": 5.333248, "type": "midi", "bytes": [248]}
+{"t": 5.354081, "type": "midi", "bytes": [248]}
+{"t": 5.374914, "type": "midi", "bytes": [248]}
+{"t": 5.374914, "type": "midi", "kind": "note_on", "channel": 1, "note": 38, "value": 110}
+{"t": 5.395747, "type": "midi", "bytes": [248]}
+{"t": 5.41658, "type": "midi", "bytes": [248]}
+{"t": 5.437413, "type": "midi", "bytes": [248]}
+{"t": 5.458246, "type": "midi", "bytes": [248]}
+{"t": 5.479079, "type": "midi", "bytes": [248]}
+{"t": 5.499912, "type": "midi", "bytes": [248]}
+{"t": 5.499912, "type": "midi", "kind": "note_on", "channel": 1, "note": 36, "value": 110}
+{"t": 5.499912, "type": "midi", "kind": "note_on", "channel": 1, "note": 38, "value": 110}
+{"t": 5.520745, "type": "midi", "bytes": [248]}
+{"t": 5.541578, "type": "midi", "bytes": [248]}
+{"t": 5.562411, "type": "midi", "bytes": [248]}
+{"t": 5.583244, "type": "midi", "bytes": [248]}
+{"t": 5.604077, "type": "midi", "bytes": [248]}
+{"t": 5.62491, "type": "midi", "bytes": [248]}
+{"t": 5.62491, "type": "midi", "kind": "note_on", "channel": 1, "note": 38, "value": 110}
+{"t": 5.645743, "type": "midi", "bytes": [248]}
+{"t": 5.666576, "type": "midi", "bytes": [248]}
+{"t": 5.687409, "type": "midi", "bytes": [248]}
+{"t": 5.708242, "type": "midi", "bytes": [248]}
+{"t": 5.729075, "type": "midi", "bytes": [248]}
+{"t": 5.749908, "type": "midi", "bytes": [248]}
+{"t": 5.749908, "type": "midi", "kind": "note_on", "channel": 1, "note": 38, "value": 110}
+{"t": 5.770741, "type": "midi", "bytes": [248]}
+{"t": 5.791574, "type": "midi", "bytes": [248]}
+{"t": 5.812407, "type": "midi", "bytes": [248]}
+{"t": 5.83324, "type": "midi", "bytes": [248]}
+{"t": 5.854073, "type": "midi", "bytes": [248]}
+{"t": 5.874906, "type": "midi", "bytes": [248]}
+{"t": 5.874906, "type": "midi", "kind": "note_on", "channel": 1, "note": 38, "value": 110}
+{"t": 5.895739, "type": "midi", "bytes": [248]}
+{"t": 5.916572, "type": "midi", "bytes": [248]}
+{"t": 5.937405, "type": "midi", "bytes": [248]}
+{"t": 5.958238, "type": "midi", "bytes": [248]}
+{"t": 5.979071, "type": "midi", "bytes": [248]}
+{"t": 5.999904, "type": "midi", "bytes": [248]}
+{"t": 5.999904, "type": "midi", "kind": "note_on", "channel": 1, "note": 36, "value": 110}
+{"t": 5.999904, "type": "midi", "kind": "note_on", "channel": 1, "note": 38, "value": 110}
+{"t": 6.020737, "type": "midi", "bytes": [248]}
+{"t": 6.04157, "type": "midi", "bytes": [248]}
+{"t": 6.062403, "type": "midi", "bytes": [248]}
+{"t": 6.083236, "type": "midi", "bytes": [248]}
+{"t": 6.104069, "type": "midi", "bytes": [248]}
+{"t": 6.124902, "type": "midi", "bytes": [248]}
+{"t": 6.124902, "type": "midi", "kind": "note_on", "channel": 1, "note": 38, "value": 110}
+{"t": 6.145735, "type": "midi", "bytes": [248]}
+{"t": 6.166568, "type": "midi", "bytes": [248]}
+{"t": 6.187401, "type": "midi", "bytes": [248]}
+{"t": 6.208234, "type": "midi", "bytes": [248]}
+{"t": 6.229067, "type": "midi", "bytes": [248]}
+{"t": 6.2499, "type": "midi", "bytes": [248]}
+{"t": 6.2499, "type": "midi", "kind": "note_on", "channel": 1, "note": 38, "value": 110}
+{"t": 6.270733, "type": "midi", "bytes": [248]}
+{"t": 6.291566, "type": "midi", "bytes": [248]}
+{"t": 6.312399, "type": "midi", "bytes": [248]}
+{"t": 6.333232, "type": "midi", "bytes": [248]}
+{"t": 6.354065, "type": "midi", "bytes": [248]}
+{"t": 6.374898, "type": "midi", "bytes": [248]}
+{"t": 6.374898, "type": "midi", "kind": "note_on", "channel": 1, "note": 38, "value": 110}
+{"t": 6.395731, "type": "midi", "bytes": [248]}
+{"t": 6.416564, "type": "midi", "bytes": [248]}
+{"t": 6.437397, "type": "midi", "bytes": [248]}
+{"t": 6.45823, "type": "midi", "bytes": [248]}
+{"t": 6.479063, "type": "midi", "bytes": [248]}
+{"t": 6.499896, "type": "midi", "bytes": [248]}
+{"t": 6.499896, "type": "midi", "kind": "note_on", "channel": 1, "note": 36, "value": 110}
+{"t": 6.499896, "type": "midi", "kind": "note_on", "channel": 1, "note": 38, "value": 110}
+{"t": 6.520729, "type": "midi", "bytes": [248]}
+{"t": 6.541562, "type": "midi", "bytes": [248]}
+{"t": 6.562395, "type": "midi", "bytes": [248]}
+{"t": 6.583228, "type": "midi", "bytes": [248]}
+{"t": 6.604061, "type": "midi", "bytes": [248]}
+{"t": 6.624894, "type": "midi", "bytes": [248]}
+{"t": 6.624894, "type": "midi", "kind": "note_on", "channel": 1, "note": 38, "value": 110}
+{"t": 6.645727, "type": "midi", "bytes": [248]}
+{"t": 6.66656, "type": "midi", "bytes": [248]}
+{"t": 6.687393, "type": "midi", "bytes": [248]}
+{"t": 6.708226, "type": "midi", "bytes": [248]}
+{"t": 6.729059, "type": "midi", "bytes": [248]}
+{"t": 6.749892, "type": "midi", "bytes": [248]}
+{"t": 6.749892, "type": "midi", "kind": "note_on", "channel": 1, "note": 38, "value": 110}
+{"t": 6.770725, "type": "midi", "bytes": [248]}
+{"t": 6.791558, "type": "midi", "bytes": [248]}
+{"t": 6.812391, "type": "midi", "bytes": [248]}
+{"t": 6.833224, "type": "midi", "bytes": [248]}
+{"t": 6.854057, "type": "midi", "bytes": [248]}
+{"t": 6.87489, "type": "midi", "bytes": [248]}
+{"t": 6.87489, "type": "midi", "kind": "note_on", "channel": 1, "note": 38, "value": 110}
+{"t": 6.895723, "type": "midi", "bytes": [248]}
+{"t": 6.916556, "type": "midi", "bytes": [248]}
+{"t": 6.937389, "type": "midi", "bytes": [248]}
+{"t": 6.958222, "type": "midi", "bytes": [248]}
+{"t": 6.979055, "type": "midi", "bytes": [248]}
+{"t": 6.999888, "type": "midi", "bytes": [248]}
+{"t": 6.999888, "type": "midi", "kind": "note_on", "channel": 1, "note": 36, "value": 110}
+{"t": 6.999888, "type": "midi", "kind": "note_on", "channel": 1, "note": 37, "value": 110}
+{"t": 6.999888, "type": "midi", "kind": "note_on", "channel": 1, "note": 38, "value": 110}
+{"t": 7.020721, "type": "midi", "bytes": [248]}
+{"t": 7.041554, "type": "midi", "bytes": [248]}
+{"t": 7.062387, "type": "midi", "bytes": [248]}
+{"t": 7.08322, "type": "midi", "bytes": [248]}
+{"t": 7.104053, "type": "midi", "bytes": [248]}
+{"t": 7.124886, "type": "midi", "bytes": [248]}
+{"t": 7.124886, "type": "midi", "kind": "note_on", "channel": 1, "note": 38, "value": 110}
+{"t": 7.145719, "type": "midi", "bytes": [248]}
+{"t": 7.166552, "type": "midi", "bytes": [248]}
+{"t": 7.187385, "type": "midi", "bytes": [248]}
+{"t": 7.208218, "type": "midi", "bytes": [248]}
+{"t": 7.229051, "type": "midi", "bytes": [248]}
+{"t": 7.249884, "type": "midi", "bytes": [248]}
+{"t": 7.249884, "type": "midi", "kind": "note_on", "channel": 1, "note": 38, "value": 110}
+{"t": 7.270717, "type": "midi", "bytes": [248]}
+{"t": 7.29155, "type": "midi", "bytes": [248]}
+{"t": 7.312383, "type": "midi", "bytes": [248]}
+{"t": 7.333216, "type": "midi", "bytes": [248]}
+{"t": 7.354049, "type": "midi", "bytes": [248]}
+{"t": 7.374882, "type": "midi", "bytes": [248]}
+{"t": 7.374882, "type": "midi", "kind": "note_on", "channel": 1, "note": 38, "value": 110}
+{"t": 7.395715, "type": "midi", "bytes": [248]}
+{"t": 7.416548, "type": "midi", "bytes": [248]}
+{"t": 7.437381, "type": "midi", "bytes": [248]}
+{"t": 7.458214, "type": "midi", "bytes": [248]}
+{"t": 7.479047, "type": "midi", "bytes": [248]}
+{"t": 7.49988, "type": "midi", "bytes": [248]}
+{"t": 7.49988, "type": "midi", "kind": "note_on", "channel": 1, "note": 36, "value": 110}
+{"t": 7.49988, "type": "midi", "kind": "note_on", "channel": 1, "note": 38, "value": 110}
+{"t": 7.520713, "type": "midi", "bytes": [248]}
+{"t": 7.541546, "type": "midi", "bytes": [248]}
+{"t": 7.562379, "type": "midi", "bytes": [248]}
+{"t": 7.583212, "type": "midi", "bytes": [248]}
+{"t": 7.604045, "type": "midi", "bytes": [248]}
+{"t": 7.624878, "type": "midi", "bytes": [248]}
+{"t": 7.624878, "type": "midi", "kind": "note_on", "channel": 1, "note": 38, "value": 110}
+{"t": 7.645711, "type": "midi", "bytes": [248]}
+{"t": 7.666544, "type": "midi", "bytes": [248]}
+{"t": 7.687377, "type": "midi", "bytes": [248]}
+{"t": 7.70821, "type": "midi", "bytes": [248]}
+{"t": 7.729043, "type": "midi", "bytes": [248]}
+{"t": 7.749876, "type": "midi", "bytes": [248]}
+{"t": 7.749876, "type": "midi", "kind": "note_on", "channel": 1, "note": 38, "value": 110}
+{"t": 7.770709, "type": "midi", "bytes": [248]}
+{"t": 7.791542, "type": "midi", "bytes": [248]}
+{"t": 7.812375, "type": "midi", "bytes": [248]}
+{"t": 7.833208, "type": "midi", "bytes": [248]}
+{"t": 7.854041, "type": "midi", "bytes": [248]}
+{"t": 7.874874, "type": "midi", "bytes": [248]}
+{"t": 7.874874, "type": "midi", "kind": "note_on", "channel": 1, "note": 38, "value": 110}
+{"t": 7.895707, "type": "midi", "bytes": [248]}
+{"t": 7.91654, "type": "midi", "bytes": [248]}
+{"t": 7.937373, "type": "midi", "bytes": [248]}
+{"t": 7.958206, "type": "midi", "bytes": [248]}
+{"t": 7.979039, "type": "midi", "bytes": [248]}
+{"t": 7.999872, "type": "midi", "bytes": [248]}
+{"t": 8.020705, "type": "midi", "bytes": [252]}
