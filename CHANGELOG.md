@@ -10,6 +10,13 @@ Until 1.0, interfaces may still change between 0.x releases.
 
 ### Added
 
+- Set files (#297, ADR 0016, RFC 0007 step 2): `mpc_iml.sets` reads and checks
+  the format `mpc-iml-set`, the layout of a Live set written by the musician
+  (levels from the lowest, an optional break, home and up to five neighbour
+  variants each reached by a move of `grooves.feel.MOVES`, and the MIDI note that
+  starts each cell). `python -m mpc_iml.sets check <file>…`; an example with
+  invented names in `examples/sets/`. Nothing is sent to Live yet.
+
 - `ensemble` control `learn-cc` (#159, ADR 0009 amendment): sends only the
   brightness CC (`filter-cc` on `melody-channel`) as a sweep 0-127, downwards on
   every other call, so Live's MIDI Map Mode maps the CC instead of a melody note;
