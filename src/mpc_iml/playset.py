@@ -31,7 +31,13 @@ map new.
 **Where the band begins.** At the bar line of bar 0 after Start the map, the tracker
 and the held feel are new: home, the lowest level, meter 0. The musician starts Live
 by launching that scene; nothing is sent for it. An incomplete bar is not read (the
-tracker stops, as in `ensemble`).
+tracker stops, as in `ensemble`). When Live and the map disagree, the control `resend`
+(only while the clock runs) sends the start of the cell the band is in, at once, with
+its Note Off one 16th note later.
+
+**Mapping help.** While the clock is not running, `learn-start <variant> <level>` sends
+the start of that cell (a level or the break) once, its Note On and Note Off at once,
+so that the musician can map it in Live's MIDI map mode (as `learn-cc` in `ensemble`).
 
 Without `--clock` it logs `NEEDS_CLOCK` and sends nothing. `ensemble` does not import
 this module and plays as before.
@@ -44,7 +50,7 @@ from collections.abc import Callable, Sequence
 from pathlib import Path
 
 from mpc_iml import __version__
-from mpc_iml.clock import BarStart, ClockAccess, GridHit, StepStart
+from mpc_iml.clock import SIXTEENTHS, BarStart, ClockAccess, GridHit, StepStart
 from mpc_iml.content import ContentError
 from mpc_iml.ensemble import DEFAULT_ROLES
 from mpc_iml.grooves import CONTROL_PADS, Pattern, Tracker, pattern
@@ -141,6 +147,8 @@ class PlaySet:
         controls: dict[str, ControlHandler] = {"set": self._set_control}
         for name, field in SETTINGS.items():
             controls[name] = self._setting_control(name, field)
+        controls["resend"] = self._resend
+        controls["learn-start"] = self._learn_start
         return controls
 
     def attach(self, access: ClockAccess) -> None:
@@ -204,6 +212,50 @@ class PlaySet:
                 self._new()
 
         return handle
+
+    def _resend(self, args: Sequence[float | int | str]) -> None:
+        """Send the start of the cell the band is in at once, and its Note Off one 16th
+        note later (only while the clock runs)."""
+        if args:
+            raise ValueError(f"expected no arguments, got {list(args)}")
+        with self._lock:
+            if self._access is None or self._access.scheduler is None:
+                raise ValueError(NEEDS_CLOCK)
+            if not self._running():
+                raise ValueError("the clock is not running; start the clock in the DAW first")
+            if self._map is None or self.set is None:
+                raise ValueError("no set is chosen")
+            at = self._step.at if self._step is not None else self._map.at
+            channel = self.set.channel - 1
+            scheduler = self._access.scheduler
+            tick = max(self._access.state().tick, 0)
+            scheduler.send_now([bytes([0x90 | channel, at.note, START_VELOCITY])])
+            scheduler.at(0, tick + SIXTEENTHS, [bytes([0x80 | channel, at.note, 0])], 1)
+            self._log(f"{NAME}: resent {at.variant}/{at.level}; start note {at.note}")
+
+    def _learn_start(self, args: Sequence[float | int | str]) -> None:
+        """Send the start of one cell once, so that Live can map it (clock not running)."""
+        with self._lock:
+            if self._access is None or self._access.scheduler is None:
+                raise ValueError(NEEDS_CLOCK)
+            if self.set is None:
+                raise ValueError("no set is chosen")
+            if len(args) != 2:
+                raise ValueError(f"expected <variant> <level>, got {list(args)}")
+            try:
+                cell = self.set.cell(str(args[0]), str(args[1]))
+            except KeyError:
+                cells = ", ".join(f"{c.variant} {c.level}" for c in self.set.cells())
+                raise ValueError(f"expected one of the cells ({cells}), got {list(args)}") from None
+            if self._running():
+                raise ValueError("the clock is running; stop the clock in the DAW first")
+            channel = self.set.channel - 1
+            self._access.scheduler.send_now(
+                [
+                    bytes([0x90 | channel, cell.note, START_VELOCITY]),
+                    bytes([0x80 | channel, cell.note, 0]),
+                ]
+            )
 
     def _choose(self, found: SetFile | None) -> None:
         self.set = found
