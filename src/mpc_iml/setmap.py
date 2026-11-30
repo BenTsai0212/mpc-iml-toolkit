@@ -16,20 +16,19 @@ included: the groove stays through a fill.
    none. With `half_time` `level`, `half-time` is left out here. With no groove held
    the target stays.
 3. **Level.** A bar is read as a fill only when it has at least `fill_hits` hits (no
-   drums is not a fill). With `fill_bars` `last`, a fill counts only in the last bar
-   of a phrase and only through `Map.early`: the first bar of a move also leaves the
-   held groove, and the bar-line reading cannot tell it from a fill, so a fill that
-   reading finds, in any bar, asks for nothing. With `any`, a fill the bar-line
-   reading finds counts too, and its request is dropped when the next reading
-   confirms a new groove that starts at that bar (`Decision.new`): the bar was the
-   first bar of a move. A fill that counts asks for one level up; at the top level
-   for one down when `down` is `fill`, for nothing when `down` is `sparse`. With
-   `down` `sparse`, a bar with at most `sparse_hits` hits while a groove is held asks for one level down
-   (and is not read as a fill). With `half_time` `level`, a groove held in half-time
-   (`half-time` in `moves(home, feel)`) asks for one level down when the groove before
-   was not, and leaving it for one level up (only when the request for down was
-   kept). A request that would leave the list is dropped; a later request replaces an
-   earlier one.
+   drums is not a fill). With `fill_bars` `last`, a fill counts only in the last bar of
+   a phrase and only through `Map.early`: the first bar of a move also leaves the held
+   groove, and the bar-line reading cannot tell it from a fill, so a fill that reading
+   finds, in any bar, asks for nothing. With `any`, a fill the bar-line reading finds
+   counts too, and its request is dropped when the next reading confirms a new groove
+   that starts at that bar (`Decision.new`): the bar was the first bar of a move. A fill
+   that counts asks for one level up; at the top level for one down when `down` is
+   `fill`, for nothing when `down` is `sparse`. With `down` `sparse`, a bar with at most
+   `sparse_hits` hits while a groove is held asks for one level down (and is not read as
+   a fill). With `half_time` `level`, a groove held in half-time (`half-time` in
+   `moves(home, feel)`) asks for one level down when the groove before was not, and
+   leaving it for one level up (only when the request for down was kept). A request that
+   would leave the list is dropped; a later request replaces an earlier one.
 4. **Gate.** With `gate` `fills`, a fill counts only when the meter (before its bar)
    is at least `gate_bars`. With `all`, a change of variant also waits for that. With
    `off`, everything counts. Sparse bars and half-time levels are not gated.
