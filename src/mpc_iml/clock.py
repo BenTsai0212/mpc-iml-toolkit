@@ -56,6 +56,8 @@ __all__ = [
     "PadHit",
     "Scheduled",
     "Scheduler",
+    "StepCallback",
+    "StepStart",
     "off_state",
     "tag_recording",
 ]
@@ -341,6 +343,28 @@ BarCallback = Callable[[BarStart], None]
 """Receives each bar line (`ClockAccess.on_bar`)."""
 
 
+@dataclass(frozen=True)
+class StepStart:
+    """A step inside a bar (`ClockAccess.on_step`).
+
+    `bar` and `step` are where the clock is. `hits` are the pad hits placed in bar
+    `bar` so far on the callback's grid, in time order (a hit just before `step` may
+    already be placed on it). `complete` is `False` when the clock was not running
+    from the bar line of `bar` on, so `hits` may miss some. `state` is the clock on
+    that tick.
+    """
+
+    bar: int
+    step: int
+    hits: tuple[GridHit, ...]
+    complete: bool
+    state: ClockState
+
+
+StepCallback = Callable[[StepStart], None]
+"""Receives one step of every bar (`ClockAccess.on_step`)."""
+
+
 class ClockAccess:
     """Access to the engine's clock and note output for one loaded preset (ADR 0008).
 
@@ -370,6 +394,7 @@ class ClockAccess:
         self._hits: list[tuple[HitCallback, int]] = []
         self._pads: list[tuple[PadCallback, int]] = []
         self._bars: list[tuple[BarCallback, int]] = []
+        self._steps: list[tuple[StepCallback, int, int]] = []
         self._bar_lock = threading.Lock()
         self._bar_hits: dict[int, list[GridHit]] = {}
         self._last_tick = -1
@@ -420,6 +445,25 @@ class ClockAccess:
         _check_step(ticks_per_step)
         with self._bar_lock:
             self._bars.append((callback, ticks_per_step))
+            self._bar_hits.setdefault(ticks_per_step, [])
+
+    def on_step(self, callback: StepCallback, step: int, ticks_per_step: int = SIXTEENTHS) -> None:
+        """Call `callback` with a `StepStart` on the first tick of `step` of every bar.
+
+        **Provisional** (#304). It fires once per bar while the clock is `running`,
+        and never while it is `waiting`, `stopped` or `lost`, or without sync; a bar
+        the clock enters after `step` (Continue after a Song Position Pointer) is
+        skipped. On the bar line it runs after the `on_bar` callbacks. Like `on_bar`,
+        it runs before the scheduled messages due on that tick, so notes it schedules
+        for `step` go out at once. Runs on the clock thread; same error rules as
+        `on_hit`.
+        """
+        _check_step(ticks_per_step)
+        steps = self._beats_per_bar * TICKS_PER_BEAT // ticks_per_step
+        if not 0 <= step < steps:
+            raise ValueError(f"step must be 0 to {steps - 1}: {step}")
+        with self._bar_lock:
+            self._steps.append((callback, step, ticks_per_step))
             self._bar_hits.setdefault(ticks_per_step, [])
 
     def send_now(self, messages: Sequence[bytes]) -> None:
@@ -485,11 +529,13 @@ class ClockAccess:
                 self._call(hit_callback, hit)
 
     def bar_line(self) -> None:
-        """Call the `on_bar` callbacks if the clock is on the first tick of a bar
-        not yet reported (called by the engine after each clock message)."""
+        """Call the `on_bar` callbacks if the clock is on the first tick of a bar, and
+        the `on_step` callbacks if it is on the first tick of their step, not yet
+        reported (called by the engine after each clock message)."""
         if self._clock is None:
             return
-        calls: list[tuple[BarCallback, BarStart]] = []
+        bars: list[tuple[BarCallback, BarStart]] = []
+        steps: list[tuple[StepCallback, StepStart]] = []
         with self._bar_lock:
             state = self._clock.state()
             tick = state.tick
@@ -501,25 +547,42 @@ class ClockAccess:
             if self._heard_from is None or not self._last_tick <= tick <= self._last_tick + 1:
                 self._heard_from, self._fired = tick, None
             self._last_tick = tick
-            ticks_per_bar = self._beats_per_bar * TICKS_PER_BEAT
-            if tick % ticks_per_bar or tick == self._fired:
+            if tick == self._fired:
                 return
             self._fired = tick
-            bar = tick // ticks_per_bar
-            complete = self._heard_from <= (bar - 1) * ticks_per_bar
-            ended: dict[int, tuple[GridHit, ...]] = {}
-            for ticks_per_step, hits in self._bar_hits.items():
-                ended[ticks_per_step] = tuple(
-                    sorted((h for h in hits if h.bar == bar - 1), key=lambda h: h.t)
+            ticks_per_bar = self._beats_per_bar * TICKS_PER_BEAT
+            bar, offset = divmod(tick, ticks_per_bar)
+            if offset == 0:
+                complete = self._heard_from <= (bar - 1) * ticks_per_bar
+                ended: dict[int, tuple[GridHit, ...]] = {}
+                for ticks_per_step, hits in self._bar_hits.items():
+                    ended[ticks_per_step] = tuple(
+                        sorted((h for h in hits if h.bar == bar - 1), key=lambda h: h.t)
+                    )
+                    hits[:] = [h for h in hits if h.bar >= bar]
+                for callback, ticks_per_step in self._bars:
+                    bars.append((callback, BarStart(bar, ended[ticks_per_step], complete, state)))
+            for step_callback, step, ticks_per_step in self._steps:
+                if offset != step * ticks_per_step:
+                    continue
+                so_far = tuple(
+                    sorted(
+                        (h for h in self._bar_hits[ticks_per_step] if h.bar == bar),
+                        key=lambda h: h.t,
+                    )
                 )
-                hits[:] = [h for h in hits if h.bar >= bar]
-            for callback, ticks_per_step in self._bars:
-                calls.append((callback, BarStart(bar, ended[ticks_per_step], complete, state)))
-        for callback, start in calls:
+                complete = self._heard_from <= bar * ticks_per_bar
+                steps.append((step_callback, StepStart(bar, step, so_far, complete, state)))
+        for callback, start in bars:
             try:
                 callback(start)
             except Exception as error:
                 self._log(f"clock bar callback failed: {error!r}")
+        for step_callback, at in steps:
+            try:
+                step_callback(at)
+            except Exception as error:
+                self._log(f"clock step callback failed: {error!r}")
 
     def _call(self, callback: Callable[[_H], None], hit: _H) -> None:
         try:

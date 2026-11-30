@@ -14,6 +14,7 @@ from mpc_iml.clock import (
     GridHit,
     MidiClock,
     PadHit,
+    StepStart,
     off_state,
 )
 from mpc_iml.events import MidiEvent, RawMidiEvent
@@ -458,3 +459,82 @@ def test_a_failing_bar_callback_is_logged_and_others_still_run() -> None:
     assert len(engine.bars) == 1
     assert "bar callback failed" in engine.lines[0]
     assert "broken" in engine.lines[0]
+
+
+# ClockAccess.on_step (#304)
+
+
+def test_on_step_fires_once_per_bar_with_the_hits_so_far() -> None:
+    engine = Engine()
+    steps: list[StepStart] = []
+    engine.access.on_step(steps.append, 12)
+    engine.access.on_bar(engine.bars.append)
+    engine.send(START)
+    engine.tick(30)
+    engine.hit(0, note=36)
+    engine.tick(12 * 6 - 30)
+    assert steps == []
+    engine.hit(-0.5, note=38)
+    engine.tick()
+    engine.access.bar_line()
+    (first,) = steps
+    assert (first.bar, first.step, first.complete, first.state.tick) == (0, 12, True, 72)
+    assert [(h.step, h.pad) for h in first.hits] == [(5, 0), (12, 2)]
+    engine.tick(BAR - 72 + 1)
+    assert [b.bar for b in engine.bars] == [0, 1]
+    assert [(h.step, h.pad) for h in engine.bars[1].hits] == [(5, 0), (12, 2)]
+    engine.tick(72)
+    second = steps[1]
+    assert (second.bar, second.hits, second.complete) == (1, (), True)
+    assert len(steps) == 2
+
+
+def test_on_step_zero_runs_after_on_bar_and_the_grid_is_the_callbacks() -> None:
+    engine = Engine()
+    order: list[str] = []
+    eighths: list[StepStart] = []
+    engine.access.on_step(lambda s: order.append(f"step {s.bar}"), 0)
+    engine.access.on_bar(lambda b: order.append(f"bar {b.bar}"))
+    engine.access.on_step(eighths.append, 7, ticks_per_step=EIGHTHS)
+    engine.send(START)
+    engine.tick(BAR + 1)
+    assert order == ["bar 0", "step 0", "bar 1", "step 1"]
+    assert [(s.bar, s.state.tick) for s in eighths] == [(0, 84)]
+    with pytest.raises(ValueError, match="step must be 0 to 15"):
+        engine.access.on_step(eighths.append, 16)
+    with pytest.raises(ValueError, match="step must be 0 to 7"):
+        engine.access.on_step(eighths.append, 8, ticks_per_step=EIGHTHS)
+
+
+def test_on_step_never_fires_while_stopped_or_without_sync() -> None:
+    engine = Engine()
+    steps: list[StepStart] = []
+    engine.access.on_step(steps.append, 4)
+    engine.tick(BAR)
+    engine.send(START)
+    engine.tick(10)
+    engine.send(STOP)
+    engine.tick(BAR)
+    assert steps == []
+    engine.send(CONTINUE)
+    engine.tick(BAR + 20)
+    assert [(s.bar, s.complete) for s in steps] == [(0, False), (1, True)]
+    access = ClockAccess(None)
+    access.on_step(steps.append, 0)
+    access.bar_line()
+    assert len(steps) == 2
+
+
+def test_a_failing_step_callback_is_logged() -> None:
+    engine = Engine()
+    steps: list[StepStart] = []
+
+    def fail(start: StepStart) -> None:
+        raise RuntimeError("broken")
+
+    engine.access.on_step(fail, 0)
+    engine.access.on_step(steps.append, 0)
+    engine.send(START)
+    engine.tick()
+    assert len(steps) == 1
+    assert "step callback failed" in engine.lines[0]

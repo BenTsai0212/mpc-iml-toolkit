@@ -121,8 +121,14 @@ Step 3 of RFC 0007 sends the starts. This adds a preset and its controls and rep
   set's channel on the engine's MIDI port and its Note Off one 16th note later. A start
   the map returns at a bar line is sent one 16th note after it (step 1 of the last bar
   of the phrase), so that a Live clock set to run slightly ahead of its transport does
-  not launch the scene a bar early (#304, decision 4); a start found at step 12 of that
-  bar is sent at once.
+  not launch the scene a bar early (#304, decision 4).
+- At step 12 of the last bar of a phrase (`ClockAccess.on_step`, ADR 0008), the hits of
+  that bar so far (pads 1 to 14) are read against the prototype of the groove held at
+  the bar line (`grooves.early.leaving`), and that and the number of hits go to
+  `Map.early`. A start it returns is sent at once, with its Note Off one 16th note
+  later. Nothing is read there when no groove is held at the bar line, the bar before
+  was not read, or the clock did not run from the bar line on.
+- A new setting, like a new set, makes the map new.
 - At bar 0 after Start the map is new: home, the lowest level, meter 0. The musician
   starts Live by launching that scene; the engine does not send it.
 
@@ -143,8 +149,9 @@ control and at every bar line:
   (`why` from `setmap.WHY`), `meter <n> <0|1 full>`
 - one reply for each setting, with the control's name and value
 
-The log has one line for every bar line (`setmap.status`). The controls after `set`
-arrive in later pull requests of #304; the replies are all there from the first.
+The log has one line for every bar line and one for a start sent at step 12
+(`setmap.status`). `resend` and `learn-start` arrive in a later pull request of #304;
+the replies are all there from the first.
 
 ## Consequences
 
