@@ -1,0 +1,18 @@
+{
+  "format": "mpc-iml-set",
+  "format_version": 1,
+  "name": "harbour-lights",
+  "title": "Harbour lights",
+  "description": "An invented set: a verse and a chorus at home, and a half-time neighbour in the same key, tempo and chords.",
+  "tempo": 92,
+  "channel": 16,
+  "levels": ["verse", "chorus"],
+  "variants": [
+    {"name": "home", "title": "Home"},
+    {"name": "slow", "title": "Slow", "move": "half-time"}
+  ],
+  "starts": {
+    "home": {"verse": 36, "chorus": 37},
+    "slow": {"verse": 38, "chorus": 39}
+  }
+}
