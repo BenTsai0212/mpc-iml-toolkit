@@ -18,6 +18,12 @@ on the floor, hats, and the mean velocity of the hits in its bars, fills and pad
 and 16 left out, as a whole number) and its moves from the first groove of the
 recording (`home` for that groove, `none` when there are no moves). Not with `--json`:
 the `mpc-iml-grooves` document does not change.
+
+`--early` (#298) adds how well `mpc_iml.grooves.early.leaving` tells a fill from the
+first steps of a bar (`EARLY_STEP`, or `--early-step` from 8 to 15): of the bars the
+tracker marks as a fill of a held groove, how many it tells, against the groove's
+prototype as it was before that bar; and of the bars the tracker keeps in a groove
+from the third bar of a section, how many it wrongly tells. Not with `--json`.
 """
 
 import argparse
@@ -25,6 +31,7 @@ import json
 import statistics
 import sys
 from collections.abc import Sequence
+from dataclasses import dataclass
 
 from mpc_iml.grooves import (
     CONTROL_PADS,
@@ -35,12 +42,15 @@ from mpc_iml.grooves import (
     RETURN,
     SIMILAR,
     STEPS,
+    Decision,
     Descriptors,
     Groove,
+    Pattern,
     Tracker,
     descriptor_distance,
     rhythm_descriptors,
 )
+from mpc_iml.grooves.early import EARLY_STEP, leaving
 from mpc_iml.grooves.feel import Feel, feel, moves, weight
 from mpc_iml.grooves.offline import Bar, Result, Section, descriptor_reach, document, track
 from mpc_iml.recording import RecordingFormatError, read_recording
@@ -90,6 +100,17 @@ def build_parser() -> argparse.ArgumentParser:
         "--feel",
         action="store_true",
         help="also list each groove's feel and its moves from the first groove",
+    )
+    parser.add_argument(
+        "--early",
+        action="store_true",
+        help="also count the fills told and the groove bars wrongly told before the bar line",
+    )
+    parser.add_argument(
+        "--early-step",
+        type=int,
+        default=EARLY_STEP,
+        help=f"with --early, the step before which a bar is read, 8-15 (default: {EARLY_STEP})",
     )
     parser.add_argument(
         "--beats-per-bar", type=int, default=4, help="quarter notes per bar (only 4)"
@@ -189,6 +210,65 @@ def format_feel(result: Result) -> list[str]:
     return lines
 
 
+class Watched(Tracker):
+    """A `Tracker` that keeps, for each bar it observes, the prototype of the groove
+    of the decision before it (`None` without one): for a fill or a groove bar, the
+    prototype as it was before that bar. It decides as `Tracker` does."""
+
+    def __init__(self, similar: float, return_at: float, free_bars: int) -> None:
+        super().__init__(similar, return_at, free_bars)
+        self.before: list[Pattern | None] = []
+        self._last: int | None = None
+
+    def observe(self, bar: int, p: Pattern) -> Decision:
+        held = {g.id: g.prototype for g in self.grooves}
+        self.before.append(None if self._last is None else held.get(self._last))
+        decision = super().observe(bar, p)
+        self._last = decision.groove
+        return decision
+
+
+@dataclass(frozen=True)
+class Early:
+    """`leaving` at one step over a recording: fills told of fills, and groove bars
+    (from the third bar of a section) wrongly told of groove bars."""
+
+    step: int
+    told: int = 0
+    fills: int = 0
+    wrong: int = 0
+    kept: int = 0
+
+
+def early(result: Result, before: Sequence[Pattern | None], step: int) -> Early:
+    """`leaving` at `step` on the bars of `result`, by the live decisions, each against
+    `before` (`Watched.before`, one per bar)."""
+    told = fills = wrong = kept = 0
+    for bar, held in zip(result.bars, before, strict=True):
+        d = bar.decision
+        if held is None or d.groove is None:
+            continue
+        if d.fill:
+            fills += 1
+            told += leaving(held, bar.pattern, step)
+        elif d.position is not None and d.position >= 3:
+            kept += 1
+            wrong += leaving(held, bar.pattern, step)
+    return Early(step, told, fills, wrong, kept)
+
+
+def share(count: int, total: int) -> str:
+    return f"{count} of {total} ({count / total:.0%})" if total else f"{count} of 0 (-)"
+
+
+def format_early(e: Early) -> list[str]:
+    return [
+        f"early at step {e.step}",
+        f"  fills told: {share(e.told, e.fills)}",
+        f"  groove bars wrongly told: {share(e.wrong, e.kept)}",
+    ]
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     if args.beats_per_bar != 4:
@@ -203,9 +283,16 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.feel and args.json:
         print("error: --feel is not with --json", file=sys.stderr)
         return 2
+    if args.early and args.json:
+        print("error: --early is not with --json", file=sys.stderr)
+        return 2
+    if not 8 <= args.early_step <= 15:
+        print("error: --early-step is from 8 to 15", file=sys.stderr)
+        return 2
     try:
         recording = read_recording(args.path)
-        result = track(recording.events, Tracker(args.similar, args.return_at, args.free_bars))
+        tracker = Watched(args.similar, args.return_at, args.free_bars)
+        result = track(recording.events, tracker)
     except (OSError, RecordingFormatError, ValueError) as error:
         print(f"error: {error}", file=sys.stderr)
         return 1
@@ -217,6 +304,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             lines += ["", *format_reach(result.grooves, args.group_distance)]
         if args.feel and result.grooves:
             lines += ["", *format_feel(result)]
+        if args.early:
+            lines += ["", *format_early(early(result, tracker.before, args.early_step))]
         print("\n".join(lines))
     return 0
 
