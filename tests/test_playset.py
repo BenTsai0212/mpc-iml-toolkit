@@ -327,3 +327,65 @@ def test_the_settings_controls(folder: Path) -> None:
     with pytest.raises(ValueError, match="clock is running"):
         controls["down"](["sparse"])
     assert rig.state()["down"] == ["fill"]
+
+
+def test_resend_sends_the_start_of_the_cell_the_band_is_in(folder: Path) -> None:
+    rig = Rig(folder)
+    resend = rig.play.controls()["resend"]
+    with pytest.raises(ValueError, match="clock is not running"):
+        resend([])
+    rig.start()
+    rig.until(STEP * 3 + 1)
+    resend([])
+    assert rig.on() == [(3 * STEP, 16, 36, 100)]
+    rig.until(STEP * 4 + 1)
+    assert rig.off() == [(4 * STEP, 36)]
+    assert rig.log[-1] == "play-set: resent home/verse; start note 36"
+    rig = Rig(folder)
+    resend = rig.play.controls()["resend"]
+    rig.start()
+    rig.bar(0, HOME)
+    rig.bar(1, HOME)
+    for bar in range(2, 9):
+        rig.bar(bar, HALF)
+    rig.until(9 * BAR + STEP + 1)
+    resend([])
+    assert rig.on()[-1] == (9 * BAR + STEP, 16, 38, 100)
+    with pytest.raises(ValueError, match="no arguments"):
+        resend(["home"])
+
+
+def test_resend_needs_the_clock_and_a_set(folder: Path) -> None:
+    with pytest.raises(ValueError, match="needs MIDI clock"):
+        Rig(folder, clock=False).play.controls()["resend"]([])
+    rig = Rig(folder, choose=None)
+    rig.start()
+    rig.until(STEP)
+    with pytest.raises(ValueError, match="no set"):
+        rig.play.controls()["resend"]([])
+    assert rig.sent == []
+
+
+def test_learn_start_sends_one_cell_once_while_the_clock_is_stopped(folder: Path) -> None:
+    rig = Rig(folder)
+    learn = rig.play.controls()["learn-start"]
+    learn(["slow", "chorus"])
+    assert [m for _, m in rig.sent] == [bytes([0x9F, 39, 100]), bytes([0x8F, 39, 0])]
+    for args in (["slow"], ["slow", "bridge"], ["fast", "verse"]):
+        with pytest.raises(ValueError, match="expected"):
+            learn(args)
+    rig.start()
+    rig.until(STEP)
+    with pytest.raises(ValueError, match="clock is running"):
+        learn(["home", "verse"])
+    rig.send(STOP)
+    learn(["home", "verse"])
+    assert rig.sent[-2][1] == bytes([0x9F, 36, 100])
+    assert rig.state()["at"] == ["home", "verse"]
+
+
+def test_learn_start_needs_the_clock_and_a_set(folder: Path) -> None:
+    with pytest.raises(ValueError, match="needs MIDI clock"):
+        Rig(folder, clock=False).play.controls()["learn-start"](["home", "verse"])
+    with pytest.raises(ValueError, match="no set"):
+        Rig(folder, choose=None).play.controls()["learn-start"](["home", "verse"])

@@ -138,8 +138,8 @@ Controls (`/mpciml/preset/play-set/<control> <args…>`):
 | --- | --- | --- |
 | `set` | `<name>` | Clock not running. Chooses a set read from `<folder>/sets/`; the map is new. |
 | `down`, `fill-bars`, `fill-hits`, `gate`, `gate-bars`, `half-time`, `meter-bars`, `sparse-hits` | one value | Clock not running. Each sets one field of `setmap.Settings`; a value `Settings` refuses is an error and nothing changes. |
-| `resend` | none | Clock running. Sends the start of the cell the band is in, at once. |
-| `learn-start` | `<variant> <level>` | Clock not running (with `--clock`). Sends the start of that cell once, so that it can be mapped in Live. |
+| `resend` | none | Clock running. Sends the start of the cell the band is in, at once, with its Note Off one 16th note later. |
+| `learn-start` | `<variant> <level>` | Clock not running (with `--clock`). Sends the start of that cell (a level or the break) once, its Note On and Note Off at once, so that it can be mapped in Live's MIDI map mode. |
 
 State replies (`/mpciml/preset/play-set/<reply> <args…>`), after load, after each
 control and at every bar line:
@@ -150,8 +150,7 @@ control and at every bar line:
 - one reply for each setting, with the control's name and value
 
 The log has one line for every bar line and one for a start sent at step 12
-(`setmap.status`). `resend` and `learn-start` arrive in a later pull request of #304;
-the replies are all there from the first.
+(`setmap.status`), and one for each `resend`.
 
 ## Consequences
 
