@@ -2,7 +2,7 @@
 
 - Status: Proposed
 - Date: 2026-11-29
-- Related: RFC 0007, ADR 0008, ADR 0014, #294, #297
+- Related: RFC 0007, ADR 0008, ADR 0009, ADR 0014, #294, #297, #304
 
 ## Context
 
@@ -102,8 +102,49 @@ reaches Live.
 
 ### Unchanged
 
-No engine control and no protocol change. `ensemble` does not read set files, and
+No engine control and no protocol change (the preset `play-set` adds its own controls
+and replies; see the amendment). `ensemble` does not read set files, and
 plays exactly as before.
+
+### Amendment: the preset `play-set` (#304)
+
+Step 3 of RFC 0007 sends the starts. This adds a preset and its controls and replies
+(ADR 0004, ADR 0009); the core protocol does not change, and `ensemble` is unchanged.
+
+- The built-in preset `play-set` (entry point group `mpc_iml.presets`) needs `--clock`.
+  Without it, it logs that it needs it and sends nothing (`clock needs-clock`).
+- It reads every `<folder>/sets/*.json` with `read_set` each time it loads; a file
+  with errors is skipped, logged and counted (`skipped`).
+- At every bar line, the hits of the bar that ended (pads 1 to 14) are read by the pad
+  roles of `ensemble` into a `grooves.Tracker`, and its decision, the feel that is held
+  and the number of hits go to the map. A start is a Note On (velocity 100) on the
+  set's channel on the engine's MIDI port and its Note Off one 16th note later. A start
+  the map returns at a bar line is sent one 16th note after it (step 1 of the last bar
+  of the phrase), so that a Live clock set to run slightly ahead of its transport does
+  not launch the scene a bar early (#304, decision 4); a start found at step 12 of that
+  bar is sent at once.
+- At bar 0 after Start the map is new: home, the lowest level, meter 0. The musician
+  starts Live by launching that scene; the engine does not send it.
+
+Controls (`/mpciml/preset/play-set/<control> <args…>`):
+
+| Control | Args | When |
+| --- | --- | --- |
+| `set` | `<name>` | Clock not running. Chooses a set read from `<folder>/sets/`; the map is new. |
+| `down`, `fill-bars`, `fill-hits`, `gate`, `gate-bars`, `half-time`, `meter-bars`, `sparse-hits` | one value | Clock not running. Each sets one field of `setmap.Settings`; a value `Settings` refuses is an error and nothing changes. |
+| `resend` | none | Clock running. Sends the start of the cell the band is in, at once. |
+| `learn-start` | `<variant> <level>` | Clock not running (with `--clock`). Sends the start of that cell once, so that it can be mapped in Live. |
+
+State replies (`/mpciml/preset/play-set/<reply> <args…>`), after load, after each
+control and at every bar line:
+
+- `sets <names…>`, `skipped <n>`, `set <name or ->`, `clock <ok|needs-clock>`
+- `at <variant> <level>` (`- -` with no set), `next <variant> <level> <why or ->`
+  (`why` from `setmap.WHY`), `meter <n> <0|1 full>`
+- one reply for each setting, with the control's name and value
+
+The log has one line for every bar line (`setmap.status`). The controls after `set`
+arrive in later pull requests of #304; the replies are all there from the first.
 
 ## Consequences
 
