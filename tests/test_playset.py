@@ -15,17 +15,20 @@ import pytest
 from mpc_iml.clock import TICKS_PER_BEAT, ClockAccess, MidiClock, Scheduler
 from mpc_iml.events import MidiEvent
 from mpc_iml.grooves.feel import Feel
-from mpc_iml.playset import NEEDS_CLOCK, PlaySet, held_feel, make_preset
+from mpc_iml.playset import NEEDS_CLOCK, SETTINGS, PlaySet, held_feel, make_preset
 from mpc_iml.presets import available_presets
 
 TICK, START, STOP = b"\xf8", b"\xfa", b"\xfc"
 INTERVAL = 60 / 120 / TICKS_PER_BEAT
 STEP = 6
 BAR = 16 * STEP
-KICK, SNARE, HAT, PAD16 = 36, 37, 38, 51
-"""Notes of pads 1, 2, 3 and 16, bank A."""
+KICK, SNARE, HAT, TOM, PAD16 = 36, 37, 38, 44, 51
+"""Notes of pads 1, 2, 3, 9 and 16, bank A."""
 
 HOME = {KICK: (0, 8), SNARE: (4, 12), HAT: (0, 2, 4, 6, 8, 10, 12, 14)}
+FILL = {KICK: (0,), SNARE: (4, 8, 9, 10), TOM: (11, 12, 13, 14, 15), HAT: (0, 2, 4, 6)}
+"""Home for two beats, then a fill from beat 3."""
+WHOLE_FILL = {SNARE: (0, 2, 4, 6, 8, 10, 12, 14), TOM: (1, 3, 5, 7, 9, 11, 13, 15)}
 HALF = {KICK: (0, 10), SNARE: (8,), HAT: (0, 2, 4, 6, 8, 10, 12, 14)}
 
 SET: dict[str, Any] = {
@@ -50,7 +53,13 @@ def write_set(folder: Path, data: dict[str, Any] = SET, name: str | None = None)
 class Rig:
     """A `PlaySet` on a simulated DAW clock (or without one)."""
 
-    def __init__(self, folder: Path, clock: bool = True, choose: str | None = "test-set"):
+    def __init__(
+        self,
+        folder: Path,
+        clock: bool = True,
+        choose: str | None = "test-set",
+        settings: dict[str, Any] | None = None,
+    ):
         self.sent: list[tuple[int, bytes]] = []
         self.log: list[str] = []
         self.reports: list[dict[str, list[Any]]] = []
@@ -64,6 +73,8 @@ class Rig:
         self.play.data_folder(folder)
         if choose is not None:
             self.play.controls()["set"]([choose])
+        for name, value in (settings or {}).items():
+            self.play.controls()[name]([value])
         self.t = 0.0
         self.next_tick = 0
 
@@ -91,6 +102,14 @@ class Rig:
             self.send(TICK)
             self.t += INTERVAL
             self.next_tick += 1
+
+    def play_bars(self, bars: str) -> None:
+        """One bar per letter from bar 0: `h` home, `f` a fill from beat 3, `F` a whole
+        bar of fill; then up to the next bar line."""
+        kinds = {"h": HOME, "f": FILL, "F": WHOLE_FILL}
+        for bar, kind in enumerate(bars):
+            self.bar(bar, kinds[kind])
+        self.until(len(bars) * BAR)
 
     def bar(self, bar: int, notes: dict[int, tuple[int, ...]]) -> None:
         """Play `notes` (note -> steps) in `bar`."""
@@ -227,3 +246,84 @@ def test_the_held_feel_needs_two_bars_that_agree() -> None:
     assert held_feel([a, b], None) == Feel("normal", False, "8ths", 90.0)
     assert held_feel([a, c], b) == b
     assert held_feel([a, Feel("normal", False, "8ths")], None) == Feel("normal", False, "8ths")
+
+
+def test_a_fill_from_beat_3_in_the_last_bar_sends_the_start_before_the_bar_line(
+    folder: Path,
+) -> None:
+    rig = Rig(folder)
+    rig.start()
+    rig.play_bars("hhhhhhh")
+    rig.bar(7, FILL)
+    rig.until(7 * BAR + 12 * STEP + 1)
+    assert rig.on() == [(7 * BAR + 12 * STEP, 16, 37, 100)]
+    assert rig.off() == [(7 * BAR + 13 * STEP, 37)]
+    assert rig.reports[-1]["next"] == ["home", "chorus", "fill"]
+    assert (
+        rig.log[-1]
+        == "play-set: bar 7 (step 12): home/verse -> home/chorus (fill); start note 37; meter 0"
+    )
+    rig.until(9 * BAR)
+    assert len(rig.on()) == 1
+    assert rig.state()["at"] == ["home", "chorus"]
+
+
+def test_a_fill_early_in_the_phrase_or_without_a_groove_sends_nothing(folder: Path) -> None:
+    rig = Rig(folder)
+    rig.start()
+    rig.play_bars("hfhfhhhh")
+    assert rig.sent == []
+    rig = Rig(folder, settings={"gate": "off"})
+    rig.start()
+    rig.play_bars("fffffff")
+    assert rig.sent == []
+
+
+@pytest.mark.parametrize(
+    ("bars", "settings", "expected"),
+    [
+        # as "hhhEhhhh" in tests/test_setmap.py
+        ("hhhfhhhh", {}, []),
+        ("hhhfhhhh", {"gate": "off"}, [(3 * BAR + 12 * STEP, 37)]),
+        ("hhhfhhhh", {"gate-bars": 2}, [(3 * BAR + 12 * STEP, 37)]),
+        # as "hhhhhfhh" in tests/test_setmap.py
+        ("hhhhhFhh", {}, []),
+        ("hhhhhFhh", {"fill-bars": "any"}, [(7 * BAR + STEP, 37)]),
+        ("hhhhhhhf", {"fill-hits": 20}, []),
+        ("hhhhhhhf", {"gate-bars": 8, "meter-bars": 8}, []),
+    ],
+)
+def test_the_settings_change_the_result(
+    folder: Path, bars: str, settings: dict[str, Any], expected: list[Any]
+) -> None:
+    rig = Rig(folder, settings=settings)
+    rig.start()
+    rig.play_bars(bars)
+    assert [(t, note) for t, _, note, _ in rig.on()] == expected
+
+
+def test_the_settings_controls(folder: Path) -> None:
+    rig = Rig(folder)
+    assert set(SETTINGS) <= set(rig.play.controls())
+    controls = rig.play.controls()
+    controls["gate"](["off"])
+    controls["gate-bars"]([2.0])
+    controls["fill-hits"](["3"])
+    state = rig.state()
+    assert (state["gate"], state["gate-bars"], state["fill-hits"]) == (["off"], [2], [3])
+    for name, args in [
+        ("gate", ["maybe"]),
+        ("gate-bars", [9]),
+        ("meter-bars", [0]),
+        ("fill-hits", [1.5]),
+        ("fill-hits", ["many"]),
+        ("down", []),
+    ]:
+        with pytest.raises(ValueError):
+            controls[name](args)
+    assert rig.play.settings.gate_bars == 2 and rig.play.settings.meter_bars == 8
+    rig.start()
+    rig.until(STEP)
+    with pytest.raises(ValueError, match="clock is running"):
+        controls["down"](["sparse"])
+    assert rig.state()["down"] == ["fill"]

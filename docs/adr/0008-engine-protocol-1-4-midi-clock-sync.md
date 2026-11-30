@@ -7,6 +7,10 @@
 - Amended: 2026-11-20, #138 (`Preset.clock` without sync, `on_pad`, `send_now`,
   scheduler cleared on a preset switch; see "Amendment for #138")
 - Amended: 2026-11-20, #144 (`on_bar` and `BarStart`; see "Amendment for #144")
+- Amended: 2026-11-30, #304 (`on_step(callback, step, ticks_per_step)` and `StepStart`:
+  like `on_bar`, provisional, once per bar on the first tick of `step` while the clock
+  runs, with the hits of the bar so far, after the `on_bar` callbacks and before the
+  scheduler; the protocol does not change)
 - Accepted: 2026-11-22, implemented in #130 and played on `main` (#211)
 
 ## Context
@@ -165,7 +169,7 @@ New module `mpc_iml.clock` (standard library only):
   or without `--clock` (amended for #138). `ClockAccess` is read-only apart from
   the note output: `state()`, `position(t)`, `on_hit(callback)` (tagged pad hits),
   `on_pad(callback)` and `send_now(messages)` (#138), `on_bar(callback)` (#144),
-  and `scheduler`.
+  `on_step(callback, step)` (#304), and `scheduler`.
 - Presets without the field see no change.
 
 ### Protocol 1.4

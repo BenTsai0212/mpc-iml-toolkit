@@ -17,6 +17,17 @@ each of the last `HELD_BARS` bars with at least `fill_hits` hits gives
 the same `time`, `four_on_floor` and `hats`, that feel (with the mean of the
 weights) is held; otherwise the feel held before stays.
 
+**Early.** In the last bar of a phrase, at step `EARLY_STEP` (12, `ClockAccess.on_step`),
+the hits of the bar so far (pads 1 to 14) are read against the prototype of the
+groove held at the bar line (`grooves.early.leaving`); that and the number of hits go
+to `Map.early`. A start it returns is sent at once, with its Note Off one 16th note
+later. Nothing is read there when no groove is held, the bar before was not read, or
+the clock did not run from the bar line on.
+
+**Settings.** Every field of `setmap.Settings` is a control (`SETTINGS`), refused while
+the clock runs; a value `Settings` refuses changes nothing. A new setting makes the
+map new.
+
 **Where the band begins.** At the bar line of bar 0 after Start the map, the tracker
 and the held feel are new: home, the lowest level, meter 0. The musician starts Live
 by launching that scene; nothing is sent for it. An incomplete bar is not read (the
@@ -26,25 +37,28 @@ Without `--clock` it logs `NEEDS_CLOCK` and sends nothing. `ensemble` does not i
 this module and plays as before.
 """
 
+import dataclasses
 import sys
 import threading
 from collections.abc import Callable, Sequence
 from pathlib import Path
 
 from mpc_iml import __version__
-from mpc_iml.clock import BarStart, ClockAccess, GridHit
+from mpc_iml.clock import BarStart, ClockAccess, GridHit, StepStart
 from mpc_iml.content import ContentError
 from mpc_iml.ensemble import DEFAULT_ROLES
 from mpc_iml.grooves import CONTROL_PADS, Pattern, Tracker, pattern
+from mpc_iml.grooves.early import EARLY_STEP, leaving
 from mpc_iml.grooves.feel import Feel, feel, weight
 from mpc_iml.presets import ControlHandler, Preset
-from mpc_iml.setmap import Map, Reading, Settings, Step, status
+from mpc_iml.setmap import PHRASE, Map, Reading, Settings, Step, status
 from mpc_iml.sets import SetFile, read_set
 
 __all__ = [
     "HELD_BARS",
     "NAME",
     "NEEDS_CLOCK",
+    "SETTINGS",
     "SET_FOLDER",
     "START_STEP",
     "START_VELOCITY",
@@ -67,6 +81,18 @@ START_STEP = 1
 """The step of the bar line's bar at which a start from `Map.bar` is sent."""
 
 NEEDS_CLOCK = f"{NAME}: needs MIDI clock (start the engine with --clock); nothing is sent"
+
+SETTINGS = {
+    "down": "down",
+    "fill-bars": "fill_bars",
+    "fill-hits": "fill_hits",
+    "gate": "gate",
+    "gate-bars": "gate_bars",
+    "half-time": "half_time",
+    "meter-bars": "meter_bars",
+    "sparse-hits": "sparse_hits",
+}
+"""The controls (and state replies) of the fields of `setmap.Settings`."""
 
 ReplyArgs = list[int | float | str]
 
@@ -107,16 +133,22 @@ class PlaySet:
         self._tracker = Tracker()
         self._feels: list[Feel] = []
         self._held: Feel | None = None
+        self._groove: tuple[int, int] | None = None
+        """The bar last read and the groove held in it."""
 
     def controls(self) -> dict[str, ControlHandler]:
         """The preset controls (`/mpciml/preset/play-set/<name>`)."""
-        return {"set": self._set_control}
+        controls: dict[str, ControlHandler] = {"set": self._set_control}
+        for name, field in SETTINGS.items():
+            controls[name] = self._setting_control(name, field)
+        return controls
 
     def attach(self, access: ClockAccess) -> None:
-        """The `Preset.clock` hook: read every bar line."""
+        """The `Preset.clock` hook: read every bar line and step `EARLY_STEP`."""
         with self._lock:
             self._access = access
         access.on_bar(self.on_bar)
+        access.on_step(self.on_step, EARLY_STEP)
         if access.scheduler is None:
             self._log(NEEDS_CLOCK)
 
@@ -154,6 +186,25 @@ class PlaySet:
                 raise ValueError("the clock is running; stop the clock in the DAW first")
             self._choose(self.sets[str(args[0])])
 
+    def _setting_control(self, name: str, field: str) -> ControlHandler:
+        def handle(args: Sequence[float | int | str]) -> None:
+            with self._lock:
+                if len(args) != 1:
+                    raise ValueError(f"{name} takes one value, got {list(args)}")
+                if self._running():
+                    raise ValueError("the clock is running; stop the clock in the DAW first")
+                value: int | str
+                if isinstance(getattr(self.settings, field), int):
+                    value = _whole(name, args[0])
+                else:
+                    value = str(args[0])
+                fields = dataclasses.asdict(self.settings)
+                fields[field] = value
+                self.settings = Settings(**fields)
+                self._new()
+
+        return handle
+
     def _choose(self, found: SetFile | None) -> None:
         self.set = found
         self._new()
@@ -165,6 +216,7 @@ class PlaySet:
         self._tracker = Tracker()
         self._feels = []
         self._held = None
+        self._groove = None
 
     def on_bar(self, start: BarStart) -> None:
         with self._lock:
@@ -181,25 +233,54 @@ class PlaySet:
             return False
         if not start.complete:
             self._tracker.stop()
+            self._groove = None
             return False
         bar = start.bar - 1
         hits = [h for h in start.hits if h.pad not in CONTROL_PADS]
         p = pattern(hits, DEFAULT_ROLES)
         decision = self._tracker.observe(bar, p)
+        self._groove = (bar, decision.groove) if decision.groove is not None else None
         self._hold(p, hits)
         held = self._held if decision.groove is not None else None
         step = self._map.bar(Reading(bar, decision, held, len(hits)))
         self._step = step
-        if step.start is not None and self._access is not None:
-            scheduler = self._access.scheduler
-            if scheduler is not None:
-                scheduler.note(
-                    start.bar,
-                    START_STEP,
-                    step.start.note,
-                    START_VELOCITY,
-                    channel=self.set.channel,
-                )
+        self._send(step, start.bar, START_STEP)
+        self._log(f"{NAME}: {status(step)}")
+        return True
+
+    def _send(self, step: Step, bar: int, at: int) -> None:
+        """The start of `step`, if any, at step `at` of `bar`, and its Note Off one 16th
+        note later."""
+        if step.start is None or self.set is None or self._access is None:
+            return
+        scheduler = self._access.scheduler
+        if scheduler is not None:
+            scheduler.note(bar, at, step.start.note, START_VELOCITY, channel=self.set.channel)
+
+    def on_step(self, at: StepStart) -> None:
+        with self._lock:
+            changed = self._on_step(at)
+        if changed and self._access is not None:
+            self._access.report()
+
+    def _on_step(self, at: StepStart) -> bool:
+        """Step `EARLY_STEP` of a bar: `Map.early` in the last bar of a phrase (module
+        docstring); `True` when it returned a start."""
+        if self._map is None or at.bar % PHRASE != PHRASE - 1 or not at.complete:
+            return False
+        if self._groove is None or self._groove[0] != at.bar - 1:
+            return False
+        groove = self._groove[1]
+        prototype = next((g.prototype for g in self._tracker.grooves if g.id == groove), None)
+        if prototype is None:
+            return False
+        hits = [h for h in at.hits if h.pad not in CONTROL_PADS]
+        fill = leaving(prototype, pattern(hits, DEFAULT_ROLES))
+        step = self._map.early(fill, len(hits))
+        if step.start is None:
+            return False
+        self._step = step
+        self._send(step, at.bar, at.step)
         self._log(f"{NAME}: {status(step)}")
         return True
 
@@ -232,21 +313,22 @@ class PlaySet:
                     ("next", [nxt.variant, nxt.level, why]),
                     ("meter", [meter, full]),
                 ]
-            s = self.settings
-            replies += [
-                ("down", [s.down]),
-                ("fill-bars", [s.fill_bars]),
-                ("fill-hits", [s.fill_hits]),
-                ("gate", [s.gate]),
-                ("gate-bars", [s.gate_bars]),
-                ("half-time", [s.half_time]),
-                ("meter-bars", [s.meter_bars]),
-                ("sparse-hits", [s.sparse_hits]),
-            ]
+            replies += [(name, [getattr(self.settings, field)]) for name, field in SETTINGS.items()]
             return replies
 
     def _clock_on(self) -> bool:
         return self._access is not None and self._access.scheduler is not None
+
+
+def _whole(name: str, value: float | int | str) -> int:
+    """`value` as a whole number, for the control `name`."""
+    try:
+        number = float(value)
+    except ValueError:
+        number = 0.5
+    if isinstance(value, bool) or not number.is_integer():
+        raise ValueError(f"{name} takes a whole number, got {value!r}")
+    return int(number)
 
 
 def make_preset(log: Callable[[str], None] | None = None) -> Preset:
