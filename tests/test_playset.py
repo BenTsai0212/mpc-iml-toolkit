@@ -24,6 +24,8 @@ STEP = 6
 BAR = 16 * STEP
 KICK, SNARE, HAT, TOM, PAD16 = 36, 37, 38, 44, 51
 """Notes of pads 1, 2, 3, 9 and 16, bank A."""
+PAD3, PAD7 = 38, 42
+"""Notes of pads 3 and 7, bank A."""
 
 HOME = {KICK: (0, 8), SNARE: (4, 12), HAT: (0, 2, 4, 6, 8, 10, 12, 14)}
 FILL = {KICK: (0,), SNARE: (4, 8, 9, 10), TOM: (11, 12, 13, 14, 15), HAT: (0, 2, 4, 6)}
@@ -235,7 +237,7 @@ def test_pads_15_and_16_are_left_out(folder: Path) -> None:
         rig.bar(bar, {**HOME, PAD16: (2, 6, 10)})
     rig.until(8 * BAR)
     assert rig.sent == []
-    assert any(line.endswith("meter 6") for line in rig.log)
+    assert any("; meter 6; read " in line for line in rig.log)
 
 
 def test_the_held_feel_needs_two_bars_that_agree() -> None:
@@ -389,3 +391,161 @@ def test_learn_start_needs_the_clock_and_a_set(folder: Path) -> None:
         Rig(folder, clock=False).play.controls()["learn-start"](["home", "verse"])
     with pytest.raises(ValueError, match="no set"):
         Rig(folder, choose=None).play.controls()["learn-start"](["home", "verse"])
+
+
+# The roles of the set (#308)
+
+ROLE_SET: dict[str, Any] = {**SET, "roles": {"kick": [1], "snare": [3], "hat": [7]}}
+"""`SET` with the snare on pad 3 and the hat on pad 7."""
+MOVED_HOME = {KICK: (0, 8), PAD3: (4, 12), PAD7: (0, 2, 4, 6, 8, 10, 12, 14)}
+MOVED_HALF = {KICK: (0, 10), PAD3: (8,), PAD7: (0, 2, 4, 6, 8, 10, 12, 14)}
+"""`HOME` and `HALF` played on that layout."""
+
+
+def play_home_then_half(rig: Rig, home: Any = HOME, half: Any = HALF) -> None:
+    rig.start()
+    rig.bar(0, home)
+    rig.bar(1, home)
+    for bar in range(2, 8):
+        rig.bar(bar, half)
+    rig.until(8 * BAR)
+
+
+def test_the_roles_of_the_set_read_the_bars(folder: Path) -> None:
+    write_set(folder, ROLE_SET)
+    rig = Rig(folder)
+    assert rig.state()["roles"][:8] == ["kick", "other", "snare", "other"] + [
+        "other",
+        "other",
+        "hat",
+        "other",
+    ]
+    play_home_then_half(rig, MOVED_HOME, MOVED_HALF)
+    assert rig.on() == [(7 * BAR + STEP, 16, 38, 100)]
+    write_set(folder, SET)
+    rig = Rig(folder)
+    assert rig.state()["roles"][:3] == ["kick", "snare", "hat"]
+    play_home_then_half(rig, MOVED_HOME, MOVED_HALF)
+    assert rig.sent == []
+
+
+def test_the_roles_of_the_set_read_the_early_fill(folder: Path) -> None:
+    write_set(folder, ROLE_SET)
+    rig = Rig(folder)
+    rig.start()
+    for bar in range(7):
+        rig.bar(bar, MOVED_HOME)
+    rig.bar(7, {KICK: (0,), PAD3: (4, 8, 9, 10), TOM: (11, 12, 13, 14, 15), PAD7: (0, 2, 4, 6)})
+    rig.until(7 * BAR + 12 * STEP + 1)
+    assert rig.on() == [(7 * BAR + 12 * STEP, 16, 37, 100)]
+
+
+def test_the_role_control_changes_what_is_read_until_the_set_is_chosen_again(
+    folder: Path,
+) -> None:
+    rig = Rig(folder)
+    role = rig.play.controls()["role"]
+    role([3, "snare"])
+    role(["7", "hat"])
+    assert rig.state()["roles"][2] == "snare"
+    play_home_then_half(rig, MOVED_HOME, MOVED_HALF)
+    assert rig.on() == [(7 * BAR + STEP, 16, 38, 100)]
+    with pytest.raises(ValueError, match="clock is running"):
+        role([3, "hat"])
+    for args in ([3], [0, "kick"], [17, "kick"], [2.5, "kick"], ["two", "kick"], [3, "tom"]):
+        with pytest.raises(ValueError, match="expected|whole number"):
+            role(args)
+    rig.send(STOP)
+    rig.play.controls()["set"](["test-set"])
+    assert rig.state()["roles"][2] == "hat"
+    role([3, "snare"])
+    rig.play.data_folder(folder)
+    assert rig.state()["roles"][2] == "hat"
+
+
+def test_the_role_control_makes_the_map_new(folder: Path) -> None:
+    rig = Rig(folder)
+    rig.start()
+    rig.play_bars("hh")
+    rig.send(STOP)
+    assert rig.state()["read"] != ["-"]
+    rig.play.controls()["role"]([16, "hat"])
+    state = rig.state()
+    assert state["read"] == ["-"] and state["held"] == ["-", "-", "-", "-"]
+    assert state["roles"][15] == "hat"
+
+
+def test_the_state_and_the_log_say_what_was_read(folder: Path) -> None:
+    rig = Rig(folder)
+    state = rig.state()
+    assert (state["read"], state["feel"], state["held"], state["moves"]) == (
+        ["-"],
+        ["-", "-", "-", "-"],
+        ["-", "-", "-", "-"],
+        ["-"],
+    )
+    rig.start()
+    rig.play_bars("hh")
+    rig.until(2 * BAR + 1)
+    state = rig.state()
+    assert state["read"] == ["K x.......x.......", "S ....x.......x...", "H x.x.x.x.x.x.x.x."]
+    assert state["feel"] == ["normal", 0, "8ths", 100]
+    assert state["held"] == ["normal", 0, "8ths", 100]
+    assert state["moves"] == ["-"]
+    assert rig.log[-1] == (
+        "play-set: bar 1: home/verse; meter 1; read K x.......x....... S ....x.......x..."
+        " H x.x.x.x.x.x.x.x.; feel normal, hats 8ths, weight 100;"
+        " held normal, hats 8ths, weight 100; moves -"
+    )
+    for bar in range(2, 4):
+        rig.bar(bar, {**HALF, KICK: (0, 4, 8, 12)})
+    rig.until(4 * BAR + 1)
+    state = rig.state()
+    assert state["feel"] == ["half", 1, "8ths", 100]
+    assert state["held"] == ["half", 1, "8ths", 100]
+    assert state["moves"] == ["half-time", "four-on-the-floor"]
+    assert rig.log[-1].endswith(
+        "; feel half, four on the floor, hats 8ths, weight 100;"
+        " held half, four on the floor, hats 8ths, weight 100; moves half-time four-on-the-floor"
+    )
+
+
+VARIED_HALF = [
+    {KICK: (0, 10), SNARE: (8,), HAT: (0, 2, 4, 6, 8, 10, 12, 14)},
+    {KICK: (0, 3, 6), SNARE: (8,), HAT: (0, 4, 8, 12)},
+    {KICK: (2, 11, 14), SNARE: (8,), HAT: (0, 2, 6, 10, 14)},
+    {KICK: (0, 5, 13), SNARE: (8,), HAT: (2, 4, 10, 12)},
+    {KICK: (1, 7, 10), SNARE: (8,), HAT: (0, 6, 8, 14)},
+    {KICK: (0, 12, 15), SNARE: (8,), HAT: (2, 4, 6, 8, 10)},
+    {KICK: (3, 6, 9), SNARE: (8,), HAT: (0, 4, 12, 14)},
+    {KICK: (0, 10), SNARE: (8,), HAT: (0, 2, 4, 6, 8, 10, 12, 14)},
+]
+"""Eight half-time bars (hats in 8ths, no four on the floor) whose kicks and hats
+differ enough from bar to bar that the tracker holds no groove in them."""
+
+
+def test_a_move_without_a_held_groove_sends_the_neighbours_start(folder: Path) -> None:
+    """Home for four bars, two bars without drums (the groove ends), then the eight
+    bars of `VARIED_HALF` (bars 6 to 13)."""
+    rig = Rig(folder)
+    rig.start()
+    for bar in range(4):
+        rig.bar(bar, HOME)
+    for bar, notes in enumerate(VARIED_HALF, start=6):
+        rig.bar(bar, notes)
+    rig.until(14 * BAR)
+    assert rig.on() == [(11 * BAR + STEP, 16, 38, 100)]
+    assert rig.state()["at"] == ["slow", "verse"]
+    assert rig.state()["meter"] == [0, 0]
+
+
+def test_bars_whose_feel_differs_from_bar_to_bar_send_nothing(folder: Path) -> None:
+    rig = Rig(folder)
+    rig.start()
+    for bar in range(4):
+        rig.bar(bar, HOME)
+    for bar, notes in enumerate(VARIED_HALF, start=6):
+        rig.bar(bar, notes if bar % 2 else {**notes, SNARE: (4, 12)})
+    rig.until(14 * BAR)
+    assert rig.sent == []
+    assert rig.state()["held"] == ["normal", 0, "8ths", 100]

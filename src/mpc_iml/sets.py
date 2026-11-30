@@ -13,7 +13,12 @@ musician maps to a scene in Live:
      "levels": ["verse", "chorus"], "break": "breakdown",
      "variants": [{"name": "home"}, {"name": "slow", "move": "half-time"}],
      "starts": {"home": {"verse": 36, "chorus": 37, "breakdown": 38},
-                "slow": {"verse": 40, "chorus": 41, "breakdown": 42}}}
+                "slow": {"verse": 40, "chorus": 41, "breakdown": 42}},
+     "roles": {"kick": [1], "snare": [3], "hat": [7]}}
+
+The optional `roles` says which pads of the set's drum rack are the kick, the snare
+and the hat (pads 1 to 14; a pad not listed is `other`); without it a set uses
+`ensemble.DEFAULT_ROLES` (#308).
 
 Nothing here sends anything or reads the drums; `ensemble` does not import it.
 
@@ -30,12 +35,14 @@ from pathlib import Path
 from typing import Any
 
 from mpc_iml.content import _NAME, ContentError, _fail
+from mpc_iml.ensemble import DEFAULT_ROLES
 from mpc_iml.grooves.feel import MOVES
 
 __all__ = [
     "CHANNEL",
     "LEVELS",
     "NOTES",
+    "ROLE_PADS",
     "SET_FORMAT",
     "TEMPO_RANGE",
     "VARIANTS",
@@ -46,6 +53,7 @@ __all__ = [
     "main",
     "parse_set",
     "read_set",
+    "role_text",
 ]
 
 SET_FORMAT = "mpc-iml-set"
@@ -58,9 +66,12 @@ LEVELS = (2, 4)
 VARIANTS = (1, 6)
 """The fewest and the most variants."""
 NOTES = (0, 127)
+ROLE_PADS = (1, 14)
+"""The pads a set's `roles` may name; pads 15 and 16 are never read as drums."""
+_ROLES = ("kick", "snare", "hat")
 
 _TOP: tuple[str, ...] = ("format", "format_version", "name", "title", "description", "tempo")
-_TOP += ("channel", "levels", "break", "variants", "starts")
+_TOP += ("channel", "levels", "break", "variants", "starts", "roles")
 _REQUIRED: tuple[str, ...] = ("format", "format_version", "name", "title", "tempo", "levels")
 _REQUIRED += ("variants", "starts")
 _VARIANT = ("name", "title", "move")
@@ -103,6 +114,10 @@ class SetFile:
     starts: Mapping[str, Mapping[str, int]]
     """By variant, then by level or break: the note number."""
     origin: str = ""
+    roles: tuple[str, ...] = DEFAULT_ROLES
+    """The role of pads 1 to 16: the file's `roles`, else `ensemble.DEFAULT_ROLES`."""
+    named_roles: bool = False
+    """Whether the file names `roles`."""
 
     @property
     def home(self) -> Variant:
@@ -265,6 +280,28 @@ def _starts(
     return starts
 
 
+def _roles(value: Any, origin: str) -> tuple[str, ...]:
+    if not isinstance(value, dict):
+        raise _fail(origin, "roles must map kick, snare and hat to lists of pad numbers")
+    roles = ["other"] * len(DEFAULT_ROLES)
+    seen: dict[int, str] = {}
+    low, high = ROLE_PADS
+    for role, pads in value.items():
+        if role not in _ROLES:
+            raise _fail(origin, f"roles: {role!r} is not a role; roles: {', '.join(_ROLES)}")
+        where = f"roles.{role}"
+        if not isinstance(pads, list) or not all(_whole(pad) for pad in pads):
+            raise _fail(origin, f"{where} must be a list of pad numbers, got {pads!r}")
+        for pad in pads:
+            if not low <= pad <= high:
+                raise _fail(origin, f"{where}: pad {pad} is not a pad {low}-{high}")
+            if pad in seen:
+                raise _fail(origin, f"{where}: pad {pad} is also roles.{seen[pad]}")
+            seen[pad] = role
+            roles[pad - 1] = role
+    return tuple(roles)
+
+
 def parse_set(data: Any, origin: str = "set") -> SetFile:
     """Validate a set file's JSON object; raises `ContentError` naming `origin` and the
     field, for example `harbour-lights.json: variants[1].move: 'swing' is not a move`."""
@@ -291,8 +328,21 @@ def parse_set(data: Any, origin: str = "set") -> SetFile:
     variants = _variants(data["variants"], origin)
     places = levels + ((break_,) if break_ is not None else ())
     starts = _starts(data["starts"], origin, variants, places)
+    named = "roles" in data
+    roles = _roles(data["roles"], origin) if named else DEFAULT_ROLES
     return SetFile(
-        name, title, description, tempo, channel, levels, break_, variants, starts, origin
+        name,
+        title,
+        description,
+        tempo,
+        channel,
+        levels,
+        break_,
+        variants,
+        starts,
+        origin,
+        roles,
+        named,
     )
 
 
@@ -310,14 +360,26 @@ def read_set(path: Path) -> SetFile:
     return found
 
 
+def role_text(roles: Sequence[str]) -> str:
+    """The pads of each of kick, snare and hat, for example `kick 1, snare 3, hat 7`
+    (`-` for a role on no pad)."""
+    parts = []
+    for role in _ROLES:
+        pads = " ".join(str(i + 1) for i, r in enumerate(roles) if r == role)
+        parts.append(f"{role} {pads or '-'}")
+    return ", ".join(parts)
+
+
 def line(found: SetFile) -> str:
-    """One line about a set: its name, levels, break and variants with their moves."""
+    """One line about a set: its name, levels, break and variants with their moves, and
+    its roles when the file names them."""
     levels = " < ".join(found.levels)
     variants = ", ".join(f"{v.name} ({v.move or 'home'})" for v in found.variants)
     brk = f"; break {found.break_}" if found.break_ is not None else ""
+    roles = f"; roles {role_text(found.roles)}" if found.named_roles else ""
     return (
         f"set {found.name!r}: levels {levels}{brk}; variants {variants};"
-        f" channel {found.channel}, {found.tempo:g} BPM"
+        f" channel {found.channel}, {found.tempo:g} BPM{roles}"
     )
 
 

@@ -3,19 +3,32 @@ ADR 0016).
 
 The musician loads a set file (`<data folder>/sets/<name>.json`, `sets.read_set`),
 starts Live and plays. At every bar line the hits of the bar that ended (pads 1 to
-14) become a `grooves.Pattern` by the pad roles of `ensemble` (`DEFAULT_ROLES`) and
-go to a `grooves.Tracker`; its `Decision`, the feel that is held and the number of
-hits go to `setmap.Map.bar` in a `Reading`. A start the map returns is a Note On
+14) become a `grooves.Pattern` by the pad roles in use and go to a
+`grooves.Tracker`; its `Decision`, the feel that is held and the number of hits go
+to `setmap.Map.bar` in a `Reading`. A start the map returns is a Note On
 (velocity 100) on the set's channel, sent one 16th note after that bar line (step 1
 of the last bar of the phrase) with its Note Off at step 2, so that a Live clock
 running slightly ahead does not launch the scene a bar early (#304, decision 4).
+
+**Roles.** The roles in use are the chosen set's (`SetFile.roles`: its `roles`, else
+`ensemble.DEFAULT_ROLES`); with no set, `DEFAULT_ROLES`. The control `role <pad 1-16>
+<kick|snare|hat|other>` (as in `ensemble`, only while the clock is not running)
+changes one pad until another set is chosen or the data folder is read again, and
+makes the map new (#308).
 
 **The feel that is held.** The tracker's prototype follows a groove that is similar
 enough to the home groove only after many bars, so the feel is read from the bars:
 each of the last `HELD_BARS` bars with at least `fill_hits` hits gives
 `grooves.feel.feel` of its pattern with the `weight` of its hits; when they all have
 the same `time`, `four_on_floor` and `hats`, that feel (with the mean of the
-weights) is held; otherwise the feel held before stays.
+weights) is held; otherwise the feel held before stays. The feel that is held goes
+to the map in every `Reading`, whether or not the tracker holds a groove (#308): the
+bars of a move can differ too much from each other for the tracker to hold one. It is
+`None` until a feel is held.
+
+**What was read.** The log line of every bar line, and the state replies, also give
+the pattern of the bar that ended (`K`, `S` and `H` rows of 16 steps), its feel, the
+feel that is held and the moves from home (`what_was_read`).
 
 **Early.** In the last bar of a phrase, at step `EARLY_STEP` (12, `ClockAccess.on_step`),
 the hits of the bar so far (pads 1 to 14) are read against the prototype of the
@@ -52,10 +65,11 @@ from pathlib import Path
 from mpc_iml import __version__
 from mpc_iml.clock import SIXTEENTHS, BarStart, ClockAccess, GridHit, StepStart
 from mpc_iml.content import ContentError
-from mpc_iml.ensemble import DEFAULT_ROLES
-from mpc_iml.grooves import CONTROL_PADS, Pattern, Tracker, pattern
+from mpc_iml.ensemble import DEFAULT_ROLES, ROLES
+from mpc_iml.frames import PADS
+from mpc_iml.grooves import CONTROL_PADS, STEPS, Pattern, Tracker, pattern
 from mpc_iml.grooves.early import EARLY_STEP, leaving
-from mpc_iml.grooves.feel import Feel, feel, weight
+from mpc_iml.grooves.feel import Feel, feel, moves, weight
 from mpc_iml.presets import ControlHandler, Preset
 from mpc_iml.setmap import PHRASE, Map, Reading, Settings, Step, status
 from mpc_iml.sets import SetFile, read_set
@@ -69,8 +83,10 @@ __all__ = [
     "START_STEP",
     "START_VELOCITY",
     "PlaySet",
+    "feel_text",
     "held_feel",
     "make_preset",
+    "rows",
 ]
 
 NAME = "play-set"
@@ -121,6 +137,35 @@ def held_feel(bars: Sequence[Feel], before: Feel | None) -> Feel | None:
     return Feel(first.time, first.four_on_floor, first.hats, mean)
 
 
+def rows(p: Pattern) -> tuple[str, str, str]:
+    """The kick, snare and hat of `p` as rows of 16 steps, for example
+    `K x.......x.x.....`."""
+
+    def row(letter: str, steps: frozenset[int]) -> str:
+        return f"{letter} " + "".join("x" if s in steps else "." for s in range(STEPS))
+
+    return row("K", p.kick), row("S", p.snare), row("H", p.hat)
+
+
+def _weight(f: Feel) -> int | str:
+    return round(f.weight) if f.weight is not None else "-"
+
+
+def feel_text(f: Feel | None) -> str:
+    """`f` in words, for example `normal, four on the floor, hats 8ths, weight 100`;
+    `-` for `None`."""
+    if f is None:
+        return "-"
+    floor = ", four on the floor" if f.four_on_floor else ""
+    return f"{f.time}{floor}, hats {f.hats}, weight {_weight(f)}"
+
+
+def _feel_args(f: Feel | None) -> list[int | float | str]:
+    if f is None:
+        return ["-", "-", "-", "-"]
+    return [f.time, int(f.four_on_floor), f.hats, _weight(f)]
+
+
 class PlaySet:
     """The state of the preset (module docstring); every method may be called from
     any thread."""
@@ -141,12 +186,17 @@ class PlaySet:
         self._held: Feel | None = None
         self._groove: tuple[int, int] | None = None
         """The bar last read and the groove held in it."""
+        self.roles: list[str] = list(DEFAULT_ROLES)
+        """The roles in use, pads 1 to 16."""
+        self._read: tuple[Pattern, Feel] | None = None
+        """The pattern and feel of the bar last read."""
 
     def controls(self) -> dict[str, ControlHandler]:
         """The preset controls (`/mpciml/preset/play-set/<name>`)."""
         controls: dict[str, ControlHandler] = {"set": self._set_control}
         for name, field in SETTINGS.items():
             controls[name] = self._setting_control(name, field)
+        controls["role"] = self._role
         controls["resend"] = self._resend
         controls["learn-start"] = self._learn_start
         return controls
@@ -213,6 +263,19 @@ class PlaySet:
 
         return handle
 
+    def _role(self, args: Sequence[float | int | str]) -> None:
+        """Change the role of one pad (clock not running); the map is new."""
+        if len(args) != 2 or args[1] not in ROLES:
+            raise ValueError(f"expected a pad 1-16 and one of {', '.join(ROLES)}, got {list(args)}")
+        pad = _whole("role", args[0])
+        if not 1 <= pad <= PADS:
+            raise ValueError(f"expected a pad 1-{PADS}, got {pad}")
+        with self._lock:
+            if self._running():
+                raise ValueError("the clock is running; stop the clock in the DAW first")
+            self.roles[pad - 1] = str(args[1])
+            self._new()
+
     def _resend(self, args: Sequence[float | int | str]) -> None:
         """Send the start of the cell the band is in at once, and its Note Off one 16th
         note later (only while the clock runs)."""
@@ -259,6 +322,7 @@ class PlaySet:
 
     def _choose(self, found: SetFile | None) -> None:
         self.set = found
+        self.roles = list(found.roles if found is not None else DEFAULT_ROLES)
         self._new()
 
     def _new(self) -> None:
@@ -269,6 +333,7 @@ class PlaySet:
         self._feels = []
         self._held = None
         self._groove = None
+        self._read = None
 
     def on_bar(self, start: BarStart) -> None:
         with self._lock:
@@ -289,16 +354,32 @@ class PlaySet:
             return False
         bar = start.bar - 1
         hits = [h for h in start.hits if h.pad not in CONTROL_PADS]
-        p = pattern(hits, DEFAULT_ROLES)
+        p = pattern(hits, self.roles)
         decision = self._tracker.observe(bar, p)
         self._groove = (bar, decision.groove) if decision.groove is not None else None
-        self._hold(p, hits)
-        held = self._held if decision.groove is not None else None
-        step = self._map.bar(Reading(bar, decision, held, len(hits)))
+        bar_feel = feel(p, weight(h.velocity for h in hits))
+        self._read = (p, bar_feel)
+        self._hold(bar_feel, hits)
+        step = self._map.bar(Reading(bar, decision, self._held, len(hits)))
         self._step = step
         self._send(step, start.bar, START_STEP)
-        self._log(f"{NAME}: {status(step)}")
+        self._log(f"{NAME}: {status(step)}; {self.what_was_read()}")
         return True
+
+    def _moves(self) -> tuple[str, ...]:
+        home = self._map.home if self._map is not None else None
+        if home is None or self._held is None:
+            return ()
+        return moves(home, self._held)
+
+    def what_was_read(self) -> str:
+        """The bar last read, its feel, the feel that is held and the moves from home,
+        for the log line of a bar."""
+        with self._lock:
+            read = " ".join(rows(self._read[0])) if self._read is not None else "-"
+            bar_feel = feel_text(self._read[1]) if self._read is not None else "-"
+            found = " ".join(self._moves()) or "-"
+            return f"read {read}; feel {bar_feel}; held {feel_text(self._held)}; moves {found}"
 
     def _send(self, step: Step, bar: int, at: int) -> None:
         """The start of `step`, if any, at step `at` of `bar`, and its Note Off one 16th
@@ -327,7 +408,7 @@ class PlaySet:
         if prototype is None:
             return False
         hits = [h for h in at.hits if h.pad not in CONTROL_PADS]
-        fill = leaving(prototype, pattern(hits, DEFAULT_ROLES))
+        fill = leaving(prototype, pattern(hits, self.roles))
         step = self._map.early(fill, len(hits))
         if step.start is None:
             return False
@@ -336,11 +417,11 @@ class PlaySet:
         self._log(f"{NAME}: {status(step)}")
         return True
 
-    def _hold(self, p: Pattern, hits: Sequence[GridHit]) -> None:
-        """Read the feel of a bar with at least `fill_hits` hits (module docstring)."""
+    def _hold(self, bar_feel: Feel, hits: Sequence[GridHit]) -> None:
+        """Keep the feel of a bar with at least `fill_hits` hits (module docstring)."""
         if len(hits) < self.settings.fill_hits:
             return
-        self._feels = [*self._feels, feel(p, weight(h.velocity for h in hits))][-HELD_BARS:]
+        self._feels = [*self._feels, bar_feel][-HELD_BARS:]
         self._held = held_feel(self._feels, self._held)
 
     def state(self) -> list[tuple[str, ReplyArgs]]:
@@ -366,6 +447,13 @@ class PlaySet:
                     ("meter", [meter, full]),
                 ]
             replies += [(name, [getattr(self.settings, field)]) for name, field in SETTINGS.items()]
+            replies += [
+                ("roles", list(self.roles)),
+                ("read", list(rows(self._read[0])) if self._read is not None else ["-"]),
+                ("feel", _feel_args(self._read[1] if self._read is not None else None)),
+                ("held", _feel_args(self._held)),
+                ("moves", list(self._moves()) or ["-"]),
+            ]
             return replies
 
     def _clock_on(self) -> bool:

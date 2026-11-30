@@ -4,17 +4,18 @@ PR 2, ADR 0016, RFC 0007 step 2).
 No I/O, no random numbers, and `ensemble` does not import it: nothing that plays
 changes. Step 3 of RFC 0007 sends the starts to Live.
 
-A `Map` reads one `Reading` per whole bar: the tracker's `Decision`, the `Feel` of the
-held groove (or `None`) and the number of hits. The band starts at home, on the lowest
+A `Map` reads one `Reading` per whole bar: the tracker's `Decision`, the `Feel` that
+is held (or `None`; `play-set` gives it whether or not a groove is held, #308) and the
+number of hits. The band starts at home, on the lowest
 level; a start is only ever sent for a cell of the set (`sets.Cell`). A groove is
 **held** in a bar when the decision names a groove (`Decision.groove`), fills
 included: the groove stays through a fill.
 
 1. **Home.** The feel of the first reading with a feel is home.
-2. **Variant.** While a groove is held, the target variant is the first variant, in
-   the order of the file, whose move is in `moves(home, feel)`; home when there is
-   none. With `half_time` `level`, `half-time` is left out here. With no groove held
-   the target stays.
+2. **Variant.** When a reading has a feel, the target variant is the first variant,
+   in the order of the file, whose move is in `moves(home, feel)`; home when there is
+   none. With `half_time` `level`, `half-time` is left out here. With no feel the
+   target stays.
 3. **Level.** A bar is read as a fill only when it has at least `fill_hits` hits (no
    drums is not a fill). With `fill_bars` `last`, a fill counts only in the last bar of
    a phrase and only through `Map.early`: the first bar of a move also leaves the held
@@ -129,7 +130,7 @@ class Reading:
     """From the clock start (0)."""
     decision: Decision
     feel: Feel | None
-    """The feel of the held groove, or `None`."""
+    """The feel that is held, or `None`."""
     hits: int
     """All hits in the bar."""
 
