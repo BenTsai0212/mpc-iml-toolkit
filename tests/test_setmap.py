@@ -5,8 +5,9 @@ from typing import Any
 
 import pytest
 
-from mpc_iml.grooves import Decision
-from mpc_iml.grooves.feel import Feel
+from mpc_iml.grooves import PART_ROLES, STEPS, Decision, Pattern, Tracker
+from mpc_iml.grooves.early import EARLY_MIN, EARLY_STEP, leaving
+from mpc_iml.grooves.feel import Feel, feel
 from mpc_iml.setmap import PHRASE, Map, Reading, Settings, Step, status
 from mpc_iml.sets import Cell, SetFile, parse_set
 
@@ -71,7 +72,7 @@ def play(bars: str, settings: Settings | None = None, found: SetFile | None = No
     starts: list[Any] = []
     for reading, early in readings(bars):
         if (reading.bar % PHRASE) == PHRASE - 1:
-            step = m.early(early)
+            step = m.early(early, reading.hits)
             if step.start is not None:
                 starts.append((reading.bar, step.start.note, "early"))
         step = m.bar(reading)
@@ -119,19 +120,19 @@ def test_a_move_and_back(bars: str, settings: Settings, expected: list[Any]) -> 
 
 FILLS = [
     # a fill in bar 5 with the meter at 5: chorus at the line after bar 6
-    ("hhhhhfhh", Settings(), [(6, 37)]),
+    ("hhhhhfhh", Settings(fill_bars="any"), [(6, 37)]),
     # a fill in bar 1 with the meter at 1: below the gate
-    ("hfhhhhhh", Settings(), []),
-    ("hfhhhhhh", Settings(gate="all"), []),
-    ("hfhhhhhh", Settings(gate="off"), [(2, 37)]),
-    ("hfhhhhhh", Settings(gate_bars=1), [(2, 37)]),
+    ("hfhhhhhh", Settings(fill_bars="any"), []),
+    ("hfhhhhhh", Settings(fill_bars="any", gate="all"), []),
+    ("hfhhhhhh", Settings(fill_bars="any", gate="off"), [(2, 37)]),
+    ("hfhhhhhh", Settings(fill_bars="any", gate_bars=1), [(2, 37)]),
     # a fill in bar 3, at the gate (meter 3 < 4) does not count; bar 4 (meter 4) does
-    ("hhhfhhhh", Settings(), []),
-    ("hhhhfhhh", Settings(), [(6, 37)]),
+    ("hhhfhhhh", Settings(fill_bars="any"), []),
+    ("hhhhfhhh", Settings(fill_bars="any"), [(6, 37)]),
     # a fill in the last bar, through early: sent at once in bar 7
     ("hhhhhhhEhhhh", Settings(), [(7, 37, "early")]),
     # a fill in the last bar that early does not see: waits for the next phrase
-    ("hhhhhhhfhhhh", Settings(), [(10, 37)]),
+    ("hhhhhhhfhhhh", Settings(fill_bars="any"), [(10, 37)]),
     # early below the gate: no start, and the bar's reading does not count either
     ("hhhEhhhhhhhh", Settings(), []),
     ("hhhEhhhh", Settings(gate="off"), [(3, 37, "early")]),
@@ -146,20 +147,29 @@ def test_fills(bars: str, settings: Settings, expected: list[Any]) -> None:
 TOP = [
     # up at 6 (landing at 8); the meter is 4 again at bar 10; a fill in 11 is too late
     # for 10 and lands in 14
-    ("hhhhhfhhhhhfhhhh", Settings(), [(6, 37), (14, 36)]),
+    ("hhhhhfhhhhhfhhhh", Settings(fill_bars="any"), [(6, 37), (14, 36)]),
     # with down sparse, a fill at the top asks for nothing
-    ("hhhhhfhhhhhfhhhh", Settings(down="sparse"), [(6, 37)]),
+    ("hhhhhfhhhhhfhhhh", Settings(fill_bars="any", down="sparse"), [(6, 37)]),
     # a sparse bar (1 hit) goes down; it is not gated
-    ("hhhhhfhhshhhhhhh", Settings(down="sparse"), [(6, 37), (10, 36)]),
+    ("hhhhhfhhshhhhhhh", Settings(fill_bars="any", down="sparse"), [(6, 37), (10, 36)]),
     # a sparse bar at the lowest level asks for nothing; with down fill it is a fill
+    # when `fill_hits` allows one hit
     ("hhhhshhh", Settings(down="sparse"), []),
-    ("hhhhshhh", Settings(), [(6, 37)]),
-    ("hhhhshhh", Settings(down="sparse", sparse_hits=0), [(6, 37)]),
+    ("hhhhshhh", Settings(fill_bars="any", fill_hits=1), [(6, 37)]),
+    ("hhhhshhh", Settings(fill_bars="any", fill_hits=1, down="sparse", sparse_hits=0), [(6, 37)]),
     # half-time as a level: up by a fill, down when half-time is confirmed, up when
     # it is left
-    ("hhhhhfhhHHHHhhhh", Settings(half_time="level"), [(6, 37), (10, 36), (14, 37)]),
+    (
+        "hhhhhfhhHHHHhhhh",
+        Settings(fill_bars="any", half_time="level"),
+        [(6, 37), (10, 36), (14, 37)],
+    ),
     # with gate all, half-time levels are not gated
-    ("hhhhhfhhHHhhhhhh", Settings(half_time="level", gate="all"), [(6, 37), (10, 36)]),
+    (
+        "hhhhhfhhHHhhhhhh",
+        Settings(fill_bars="any", half_time="level", gate="all"),
+        [(6, 37), (10, 36)],
+    ),
 ]
 
 
@@ -170,7 +180,7 @@ def test_the_top_level(bars: str, settings: Settings, expected: list[Any]) -> No
 
 TOGETHER = [
     # half-time from 4 and a fill in 5: the level first, the variant a phrase later
-    ("hhhhHfHHHHHH", Settings(), [(6, 37), (10, 41)]),
+    ("hhhhHfHHHHHH", Settings(fill_bars="any"), [(6, 37), (10, 41)]),
     # early replaces the move returned at the line after bar 6
     ("hhhhHHHEHHHH", Settings(gate="off"), [(6, 40), (7, 37, "early"), (10, 41)]),
     # the start at bar 6 emptied the meter: the fill in bar 7 is below the gate
@@ -203,7 +213,7 @@ def test_a_set_with_one_variant() -> None:
         starts={"home": {"verse": 36, "chorus": 37, "breakdown": 38}},
     )
     assert play("hhhhHHHHFFFF", found=one) == []
-    assert play("hhhhHfHHHHHH", found=one) == [(6, 37)]
+    assert play("hhhhHfHHHHHH", Settings(fill_bars="any"), found=one) == [(6, 37)]
     assert play("hhhhHHHHhhhh", Settings(half_time="level"), found=one) == []
 
 
@@ -239,12 +249,12 @@ def test_the_steps_say_where_the_band_is_and_goes() -> None:
 def test_early_changes_nothing_outside_the_last_bar() -> None:
     m = Map(make_set(), Settings(gate="off"))
     m.bar(readings("h")[0][0])
-    step = m.early(True)
+    step = m.early(True, 6)
     assert (step.start, step.early, step.bar) == (None, True, 1)
     for reading, _ in readings("hhh")[1:]:
         m.bar(reading)
-    assert m.early(True).start == Cell("home", "chorus", 37)
-    assert m.early(True).start is None
+    assert m.early(True, 6).start == Cell("home", "chorus", 37)
+    assert m.early(True, 6).start is None
 
 
 def test_status() -> None:
@@ -266,6 +276,8 @@ def test_status() -> None:
         {"gate_bars": -1},
         {"gate_bars": 9},
         {"sparse_hits": -1},
+        {"fill_bars": "first"},
+        {"fill_hits": -1},
     ],
 )
 def test_settings_are_checked(fields: dict[str, Any]) -> None:
@@ -283,3 +295,81 @@ def test_settings_defaults() -> None:
         8,
         2,
     )
+    assert (s.fill_bars, s.fill_hits) == ("last", EARLY_MIN)
+
+
+# Played through the real tracker (#302): the decision of `grooves.Tracker`, the feel
+# of the held groove's prototype, and `grooves.early.leaving` at step 12.
+
+EIGHTHS = frozenset(range(0, 16, 2))
+GROOVE = Pattern(kick=frozenset({0, 8}), snare=frozenset({4, 12}), hat=EIGHTHS)
+HALF = Pattern(kick=frozenset({0}), snare=frozenset({8}), hat=EIGHTHS)
+# the groove until beat 3, then snares to the end of the bar and no hats
+FILL = Pattern(
+    kick=frozenset({0}), snare=frozenset({4, *range(8, 16)}), hat=frozenset({0, 2, 4, 6})
+)
+SILENT = Pattern()
+PATTERNS = {"g": GROOVE, "H": HALF, "f": FILL, ".": SILENT}
+
+
+def hits(p: Pattern, upto: int = STEPS) -> int:
+    return sum(1 for name in PART_ROLES for s in p.role(name) if s < upto)
+
+
+def play_tracker(bars: str, settings: Settings) -> list[Any]:
+    """The starts as in `play`, for one pattern per character of `bars` (`PATTERNS`)."""
+    m = Map(make_set(), settings)
+    tracker = Tracker()
+    held: int | None = None
+    starts: list[Any] = []
+    for bar, token in enumerate(bars):
+        p = PATTERNS[token]
+        prototypes = {g.id: g.prototype for g in tracker.grooves}
+        if bar % PHRASE == PHRASE - 1:
+            fill = held is not None and leaving(prototypes[held], p)
+            step = m.early(fill, hits(p, EARLY_STEP))
+            if step.start is not None:
+                starts.append((bar, step.start.note, "early"))
+        decision = tracker.observe(bar, p)
+        held = decision.groove
+        prototypes = {g.id: g.prototype for g in tracker.grooves}
+        groove_feel = None if held is None else feel(prototypes[held])
+        step = m.bar(Reading(bar, decision, groove_feel, hits(p)))
+        if step.start is not None:
+            starts.append((bar, step.start.note))
+    return starts
+
+
+BOTH = [Settings(), Settings(fill_bars="any")]
+
+
+@pytest.mark.parametrize("settings", BOTH)
+def test_a_move_is_not_a_fill(settings: Settings) -> None:
+    # half-time from bar 8 and the groove again from bar 16: the first bar of each move
+    # leaves the held groove, but only the variant changes
+    assert play_tracker("g" * 8 + "H" * 8 + "g" * 8, settings) == [(10, 40), (18, 36)]
+
+
+@pytest.mark.parametrize("settings", BOTH)
+@pytest.mark.parametrize("silent", [10, 11])
+def test_a_bar_without_drums_is_not_a_fill(settings: Settings, silent: int) -> None:
+    bars = ["g"] * 16
+    bars[silent] = "."
+    assert play_tracker("".join(bars), settings) == []
+
+
+@pytest.mark.parametrize("settings", BOTH)
+def test_four_bars_without_drums_are_not_a_fill(settings: Settings) -> None:
+    assert play_tracker("g" * 8 + "." * 4 + "g" * 8, settings) == []
+
+
+@pytest.mark.parametrize("settings", BOTH)
+def test_a_fill_in_the_last_bar_of_a_phrase(settings: Settings) -> None:
+    assert play_tracker("ggggggg" + "f" + "gggg", settings) == [(7, 37, "early")]
+
+
+def test_a_fill_in_another_bar() -> None:
+    # the second bar of a phrase, back to the groove after it: up with `any` only
+    bars = "g" * 9 + "f" + "g" * 6
+    assert play_tracker(bars, Settings(fill_bars="any")) == [(10, 37)]
+    assert play_tracker(bars, Settings()) == []

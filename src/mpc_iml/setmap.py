@@ -15,9 +15,16 @@ included: the groove stays through a fill.
    the order of the file, whose move is in `moves(home, feel)`; home when there is
    none. With `half_time` `level`, `half-time` is left out here. With no groove held
    the target stays.
-3. **Level.** A fill that counts asks for one level up; at the top level for one down
-   when `down` is `fill`, for nothing when `down` is `sparse`. With `down` `sparse`, a
-   bar with at most `sparse_hits` hits while a groove is held asks for one level down
+3. **Level.** A bar is read as a fill only when it has at least `fill_hits` hits (no
+   drums is not a fill). With `fill_bars` `last`, a fill counts only in the last bar
+   of a phrase and only through `Map.early`: the first bar of a move also leaves the
+   held groove, and the bar-line reading cannot tell it from a fill, so a fill that
+   reading finds, in any bar, asks for nothing. With `any`, a fill the bar-line
+   reading finds counts too, and its request is dropped when the next reading
+   confirms a new groove that starts at that bar (`Decision.new`): the bar was the
+   first bar of a move. A fill that counts asks for one level up; at the top level
+   for one down when `down` is `fill`, for nothing when `down` is `sparse`. With
+   `down` `sparse`, a bar with at most `sparse_hits` hits while a groove is held asks for one level down
    (and is not read as a fill). With `half_time` `level`, a groove held in half-time
    (`half-time` in `moves(home, feel)`) asks for one level down when the groove before
    was not, and leaving it for one level up (only when the request for down was
@@ -32,10 +39,11 @@ included: the groove stays through a fill.
    called at every bar line with the reading of the bar that ended. At the bar line
    that begins the last bar of a phrase it returns the start to send, if the target is
    not where the band is; the start lands at the next bar line (ADR 0016).
-   `Map.early(fill)` is called once inside that last bar, at step 12: a fill that
+   `Map.early(fill, hits)` is called once inside that last bar, at step 12, with the
+   hits of the bar so far: a fill that
    counts there replaces what was returned (rule 5) and returns the start at once;
-   that bar's reading is then not read as a fill again. A fill too late for `early`
-   waits for the next phrase.
+   that bar's reading is then not read as a fill again. With `fill_bars` `any`, a
+   fill too late for `early` waits for the next phrase.
 7. **Meter.** One more for every bar with a held groove and no start returned; 0 when
    a start is returned; never above `meter_bars`; `full` at `meter_bars`. The meter
    never returns a start by itself.
@@ -46,11 +54,13 @@ The break of a set is not entered yet.
 from dataclasses import dataclass, field
 
 from mpc_iml.grooves import Decision
+from mpc_iml.grooves.early import EARLY_MIN
 from mpc_iml.grooves.feel import Feel, moves
 from mpc_iml.sets import Cell, SetFile
 
 __all__ = [
     "DOWN",
+    "FILL_BARS",
     "GATE",
     "HALF_TIME",
     "PHRASE",
@@ -66,6 +76,7 @@ PHRASE = 4
 """Bars in a phrase, from the clock start."""
 
 DOWN = ("fill", "sparse")
+FILL_BARS = ("last", "any")
 GATE = ("fills", "all", "off")
 HALF_TIME = ("variant", "level")
 WHY = ("move", "fill", "sparse", "half-time")
@@ -78,6 +89,11 @@ class Settings:
 
     down: str = "fill"
     """How the band goes down a level: a `fill` at the top level, or a `sparse` bar."""
+    fill_bars: str = "last"
+    """Where a fill counts: in the `last` bar of a phrase through `Map.early`, or in
+    `any` bar."""
+    fill_hits: int = EARLY_MIN
+    """The fewest hits in a bar (so far, in `Map.early`) for it to be read as a fill."""
     gate: str = "fills"
     """Which readings count only when the meter is at least `gate_bars`."""
     gate_bars: int = 4
@@ -90,6 +106,7 @@ class Settings:
     def __post_init__(self) -> None:
         for name, value, allowed in (
             ("down", self.down, DOWN),
+            ("fill_bars", self.fill_bars, FILL_BARS),
             ("gate", self.gate, GATE),
             ("half_time", self.half_time, HALF_TIME),
         ):
@@ -99,6 +116,8 @@ class Settings:
             raise ValueError(f"meter_bars must be at least 1: {self.meter_bars}")
         if not 0 <= self.gate_bars <= self.meter_bars:
             raise ValueError(f"gate_bars must be 0 to meter_bars: {self.gate_bars}")
+        if self.fill_hits < 0:
+            raise ValueError(f"fill_hits must be at least 0: {self.fill_hits}")
         if self.sparse_hits < 0:
             raise ValueError(f"sparse_hits must be at least 0: {self.sparse_hits}")
 
@@ -142,6 +161,8 @@ class _Request:
     step: int
     """+1 up, -1 down."""
     why: str
+    bar: int | None = None
+    """The bar of the fill that asked, for a fill read at the bar line."""
 
 
 @dataclass
@@ -193,12 +214,13 @@ class Map:
             self.meter = min(self.meter + 1, self.settings.meter_bars)
         return self._step(reading.bar, start, why)
 
-    def early(self, fill: bool) -> Step:
-        """Inside the last bar of a phrase, at step 12: whether that bar is a fill. A
-        fill that counts replaces the start returned at the bar line. Elsewhere, or a
-        second time in the same bar, it changes nothing."""
+    def early(self, fill: bool, hits: int) -> Step:
+        """Inside the last bar of a phrase, at step 12: whether that bar is a fill, and
+        the hits in it so far. A fill that counts replaces the start returned at the bar
+        line. Elsewhere, or a second time in the same bar, it changes nothing."""
         now = self._last + 1
         last = now % PHRASE == PHRASE - 1
+        fill = fill and hits >= self.settings.fill_hits
         if not fill or not last or self._early_done:
             self._early_done = self._early_done or last
             return self._step(now, None, None, early=True)
@@ -231,13 +253,27 @@ class Map:
                     self._ask(_Request(1, "half-time"))
                     self._half_down = False
                 self._half = half
+        request = self._request
+        if (
+            reading.decision.new
+            and request is not None
+            and request.bar is not None
+            and request.bar == reading.decision.start
+        ):
+            self._request = None  # the fill was the first bar of a move (rule 3)
         if reading.bar == self._early_bar:
             return  # `early` read this bar
         if self.settings.down == "sparse" and held and reading.hits <= self.settings.sparse_hits:
             self._ask(_Request(-1, "sparse"))
-        elif reading.decision.fill and self._counts():
+        elif (
+            reading.decision.fill
+            and self.settings.fill_bars == "any"
+            and reading.hits >= self.settings.fill_hits
+            and self._counts()
+        ):
             request = self._fill_request()
             if request is not None:
+                request.bar = reading.bar
                 self._ask(request)
 
     def _variant_for(self, found: tuple[str, ...]) -> str:
