@@ -18,12 +18,17 @@ makes the map new (#308).
 
 **The feel that is held.** The tracker's prototype follows a groove that is similar
 enough to the home groove only after many bars, so the feel is read from the bars:
-each of the last `HELD_BARS` bars with at least `fill_hits` hits gives
-`grooves.feel.feel` of its pattern with the `weight` of its hits. Each part of the
-feel is held by itself (#310): the `time` that is held is the `time` those bars agree
-on, else the one held before, and the same for `four_on_floor` and for `hats`
-(`held_part`); the weight is the mean of those bars. A feel is held once each of the
-three parts has been held, not necessarily in the same bars (`hold`). The feel that is held goes
+each bar with at least `fill_hits` hits gives `grooves.feel.feel` of its pattern with
+the `weight` of its hits. Each part of the feel is held by itself (#310): the
+`four_on_floor` that is held is the one the last `HELD_BARS` of those bars agree on,
+else the one held before, and the same for `hats` (`held_part`); the weight is the
+mean of those bars. A bar whose `time` is `other` is a bar in which the time could not
+be told, and says nothing about `time` (#312, `hold_time`): the `time` that is held is
+the `time` the last `HELD_BARS` bars with a `time` other than `other` agree on (they
+need not be next to each other), else the one held before. After `OTHER_BARS` such
+bars in a row, `other` is held, and the bars before them no longer count towards the
+next `time`. A feel is held once each of the three parts has been held, not
+necessarily in the same bars (`hold`). The feel that is held goes
 to the map in every `Reading`, whether or not the tracker holds a groove (#308): the
 bars of a move can differ too much from each other for the tracker to hold one. It is
 `None` until a feel is held.
@@ -92,7 +97,9 @@ from mpc_iml.sets import SetFile, read_set
 __all__ = [
     "FILL_MORE",
     "HELD_BARS",
+    "OTHER_BARS",
     "HeldParts",
+    "HeldTime",
     "NAME",
     "NEEDS_CLOCK",
     "PLAY_SETTINGS",
@@ -107,6 +114,7 @@ __all__ = [
     "held_feel",
     "held_part",
     "hold",
+    "hold_time",
     "make_preset",
     "offset_ms",
     "offset_text",
@@ -120,6 +128,11 @@ SET_FOLDER = "sets"
 
 HELD_BARS = 2
 """The bars whose feels must agree for that feel to be held."""
+
+OTHER_BARS = 4
+"""The bars in a row whose `time` is `other` after which `other` is held (#312)."""
+
+_OTHER = "other"
 
 START_VELOCITY = 100
 
@@ -180,18 +193,43 @@ class HeldParts:
         return Feel(self.time, self.four_on_floor, self.hats, self.weight)
 
 
-def hold(bars: Sequence[Feel], before: HeldParts) -> HeldParts:
-    """The parts held after the feels of the read `bars`: each of `time`,
-    `four_on_floor` and `hats` by itself (`held_part` of the last `HELD_BARS`, from the
-    part of `before`), with the mean weight of those bars (`None` when one is
-    unknown). Fewer than `HELD_BARS` bars change nothing."""
+@dataclasses.dataclass(frozen=True)
+class HeldTime:
+    """The `time` that is held (`None` until one has been held), the last `HELD_BARS`
+    times other than `other` that count towards the next one, and the bars in a row
+    whose `time` is `other` (#312)."""
+
+    time: str | None = None
+    told: tuple[str, ...] = ()
+    others: int = 0
+
+
+def hold_time(time: str, before: HeldTime) -> HeldTime:
+    """The `time` held after a read bar whose time is `time` (module docstring): a bar
+    whose time is `other` changes nothing until it is the `OTHER_BARS`-th in a row, which
+    holds `other` and leaves out the bars before; any other time counts with the last
+    times other than `other` (`held_part`) and ends a run of `other`."""
+    if time == _OTHER:
+        others = before.others + 1
+        if others < OTHER_BARS:
+            return dataclasses.replace(before, others=others)
+        return HeldTime(_OTHER, (), others)
+    told = (*before.told, time)[-HELD_BARS:]
+    return HeldTime(held_part(told, before.time), told, 0)
+
+
+def hold(bars: Sequence[Feel], before: HeldParts, time: str | None) -> HeldParts:
+    """The parts held after the feels of the read `bars`: `time` as given
+    (`hold_time`), and each of `four_on_floor` and `hats` by itself (`held_part` of the
+    last `HELD_BARS`, from the part of `before`), with the mean weight of those bars
+    (`None` when one is unknown). Fewer than `HELD_BARS` bars change only the time."""
     if len(bars) < HELD_BARS:
-        return before
+        return dataclasses.replace(before, time=time)
     last = bars[-HELD_BARS:]
     weights = [f.weight for f in last]
     mean = None if None in weights else sum(w for w in weights if w is not None) / len(weights)
     return HeldParts(
-        held_part([f.time for f in last], before.time),
+        time,
         held_part([f.four_on_floor for f in last], before.four_on_floor),
         held_part([f.hats for f in last], before.hats),
         mean,
@@ -199,12 +237,15 @@ def hold(bars: Sequence[Feel], before: HeldParts) -> HeldParts:
 
 
 def held_feel(bars: Sequence[Feel], before: Feel | None) -> Feel | None:
-    """The feel held after the read `bars` when `before` was held (`hold`); `None`
-    while a part has never been held."""
+    """The feel held after the read `bars` when `before` was held (`hold_time` over
+    all of `bars`, `hold`); `None` while a part has never been held."""
     if len(bars) < HELD_BARS:
         return before
     parts = HeldParts() if before is None else HeldParts(**dataclasses.asdict(before))
-    return hold(bars, parts).feel
+    time = HeldTime(parts.time)
+    for f in bars:
+        time = hold_time(f.time, time)
+    return hold(bars, parts, time.time).feel
 
 
 def offset_ms(hits: Sequence[GridHit]) -> float | None:
@@ -296,6 +337,7 @@ class PlaySet:
         self._tracker = Tracker()
         self._feels: list[Feel] = []
         self._parts = HeldParts()
+        self._time = HeldTime()
         self._held: Feel | None = None
         self._groove: tuple[int, int] | None = None
         """The bar last read and the groove held in it."""
@@ -470,6 +512,7 @@ class PlaySet:
         self._tracker = Tracker()
         self._feels = []
         self._parts = HeldParts()
+        self._time = HeldTime()
         self._held = None
         self._groove = None
         self._read = None
@@ -568,7 +611,8 @@ class PlaySet:
         if len(hits) < self.settings.fill_hits:
             return
         self._feels = [*self._feels, bar_feel][-HELD_BARS:]
-        self._parts = hold(self._feels, self._parts)
+        self._time = hold_time(bar_feel.time, self._time)
+        self._parts = hold(self._feels, self._parts, self._time.time)
         self._held = self._parts.feel
 
     def state(self) -> list[tuple[str, ReplyArgs]]:
