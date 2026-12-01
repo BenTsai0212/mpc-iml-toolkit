@@ -18,13 +18,16 @@ from mpc_iml.events import MidiEvent
 from mpc_iml.grooves.feel import Feel
 from mpc_iml.playset import (
     NEEDS_CLOCK,
+    OTHER_BARS,
     PLAY_SETTINGS,
     SETTINGS,
     HeldParts,
+    HeldTime,
     PlaySet,
     held_feel,
     held_part,
     hold,
+    hold_time,
     make_preset,
     offset_text,
 )
@@ -279,9 +282,9 @@ def test_each_part_of_the_feel_is_held_by_itself() -> None:
     half_16ths = Feel("half", True, "16ths", 70.0)
     assert held_feel([half_8ths, half_16ths], held) == Feel("half", False, "8ths", 80.0)
     assert held_feel([half_16ths, half_16ths], held) == Feel("half", True, "16ths", 70.0)
-    parts = hold([Feel("half", False, "8ths"), Feel("half", False, "16ths")], HeldParts())
+    parts = hold([Feel("half", False, "8ths"), Feel("half", False, "16ths")], HeldParts(), "half")
     assert parts == HeldParts("half", False, None) and parts.feel is None
-    parts = hold([Feel("normal", False, "16ths"), Feel("half", False, "16ths")], parts)
+    parts = hold([Feel("normal", False, "16ths"), Feel("half", False, "16ths")], parts, "half")
     assert parts.feel == Feel("half", False, "16ths")
     assert held_part(["half"], "normal") == "normal"
     assert held_part(["half", "normal"], None) is None
@@ -748,3 +751,90 @@ def test_fill_more_asks_a_fill_for_more_kicks_and_snares(
     rig.until(8 * BAR)
     expected = [(7 * BAR + 12 * STEP, 16, 37, 100)] if sent else []
     assert rig.on() == expected
+
+
+# A bar whose time cannot be read (#312)
+
+
+def test_a_bar_whose_time_is_other_says_nothing_about_the_time() -> None:
+    held = HeldTime()
+    for time in ("half", "other", "half"):
+        held = hold_time(time, held)
+    assert held == HeldTime("half", ("half", "half"), 0)
+    held = hold_time("other", hold_time("other", held))
+    assert held.time == "half" and held.others == 2
+    assert hold_time("normal", held) == HeldTime("half", ("half", "normal"), 0)
+    normal = Feel("normal", False, "8ths")
+    other = Feel("other", False, "8ths")
+    half = Feel("half", False, "8ths")
+    assert held_feel([half, other, half], normal) == half
+    assert held_feel([half, other], normal) == normal
+
+
+def test_bars_in_a_row_whose_time_is_other_hold_other() -> None:
+    held = hold_time("normal", hold_time("normal", HeldTime()))
+    for _ in range(OTHER_BARS - 1):
+        held = hold_time("other", held)
+        assert held.time == "normal"
+    held = hold_time("other", held)
+    assert held == HeldTime("other", (), OTHER_BARS)
+    assert hold_time("normal", held) == HeldTime("other", ("normal",), 0)
+    first = HeldTime()
+    for _ in range(OTHER_BARS - 1):
+        first = hold_time("other", first)
+    assert first.time is None
+    assert hold_time("other", first).time == "other"
+
+
+NO_SNARE = {KICK: (0, 10), HAT: (0, 2, 4, 6, 8, 10, 12, 14)}
+"""`HALF` without its snare: its time is `other`."""
+OTHER_FILL = {KICK: (0,), SNARE: (9, 10, 11, 13, 14, 15), HAT: (0, 2, 4, 6)}
+"""A fill in which the time cannot be told."""
+HALF_SPLIT = {KICK: (0, 10), SNARE: (7,), HAT: (0, 2, 4, 6, 8, 10, 12, 14)}
+"""`HALF` with the snare a step early: its time is `other`."""
+
+
+def play(rig: Rig, bars: list[dict[int, tuple[int, ...]]]) -> None:
+    """Play `bars` from bar 0, then up to the Note Off of a start sent after them."""
+    rig.start()
+    for bar, notes in enumerate(bars):
+        rig.bar(bar, notes)
+    rig.until(len(bars) * BAR + 2 * STEP + 1)
+
+
+def test_half_time_with_bars_that_cannot_be_read_is_held_after_two_half_time_bars(
+    folder: Path,
+) -> None:
+    """Bars 4 to 9 as bars 16 to 21 of the log: half-time, no snare, half-time, the
+    fill at the end of the phrase, half-time twice."""
+    rig = Rig(folder)
+    play(rig, [HOME] * 4 + [HALF, NO_SNARE, HALF, OTHER_FILL, HALF, HALF])
+    assert rig.on() == [(7 * BAR + STEP, 16, 38, 100)]
+    assert rig.state()["at"] == ["slow", "verse"]
+
+
+IN_SLOW = [HOME, HOME] + [HALF] * 5
+"""Home, then half-time from bar 2: the start of `slow` is sent in bar 7."""
+TO_SLOW = (7 * BAR + STEP, 16, 38, 100)
+TO_HOME = (11 * BAR + STEP, 16, 36, 100)
+
+
+@pytest.mark.parametrize(
+    ("then", "sent"),
+    [
+        ([HALF, HALF, HALF_SPLIT, NO_SNARE, HALF, HALF], []),
+        ([HALF_SPLIT, NO_SNARE, NO_SNARE, HALF_SPLIT], [TO_HOME]),
+        ([HALF, HALF, HOME, HOME], [TO_HOME]),
+        ([HALF, HALF, HOME, HALF, HOME, HALF], []),
+    ],
+)
+def test_in_the_variant_only_a_time_that_is_told_or_four_bars_of_other_leave_it(
+    folder: Path, then: list[dict[int, tuple[int, ...]]], sent: list[tuple[int, int, int, int]]
+) -> None:
+    """From bar 7, in `slow` from bar 8: two bars read as `other` (bars 9 and 10, read
+    at the bar line of bar 11) and then half-time again stay; four bars in a row of
+    `other` and two bars of the home time go home; half-time and the home time in turn
+    stay. With `fill-more` 8 no bar is read as a fill."""
+    rig = Rig(folder, settings={"fill-more": 8})
+    play(rig, IN_SLOW + then)
+    assert rig.on() == [TO_SLOW, *sent]

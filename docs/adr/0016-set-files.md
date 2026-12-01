@@ -2,7 +2,7 @@
 
 - Status: Proposed
 - Date: 2026-11-29
-- Related: RFC 0007, ADR 0008, ADR 0009, ADR 0014, #294, #297, #304, #308, #310
+- Related: RFC 0007, ADR 0008, ADR 0009, ADR 0014, #294, #297, #304, #308, #310, #312
 
 > **Amendment (2026-11-30, #308).** A set names the pad roles of its drum rack
 > (`roles`, optional), because each Live set has its own rack; `play-set` reads the
@@ -15,6 +15,9 @@
 > `play-set` says where the hits fall, gains the settings `shift-ms` and `fill-more`,
 > and holds each part of the feel by itself. See the amendment "Shift, the feel held
 > by part, and fill-more".
+>
+> **Amendment (2026-12-01, #312).** A bar whose `time` is `other` says nothing about
+> the `time` that is held. See the amendment "A bar whose time cannot be read".
 
 ## Context
 
@@ -228,7 +231,7 @@ snare. `setmap` and the format do not change; `ensemble` is unchanged.
   its setting `shift-ms`.
 - **The feel held by part.** The `time` that is held is the `time` the last
   `HELD_BARS` read bars agree on, else the one held before; the same for
-  `four_on_floor` and for `hats`. The weight is the mean of those bars. A feel is held
+  `four_on_floor` and for `hats` (for `time`, amended by #312 below). The weight is the mean of those bars. A feel is held
   once each part has been held.
 - **Fill-more.** In the early reading, a bar that leaves the groove counts as a fill
   only when its kick and snare hits before step 12 are at least `fill-more` more than
@@ -241,3 +244,23 @@ snare. `setmap` and the format do not change; `ensemble` is unchanged.
 | `fill-more` | a whole number, 0 to 8 (default 0) | Clock not running. As above; 0 reads as before. The map is new. |
 
 State replies gain `offset <ms or ->`, `shift-ms <n>` and `fill-more <n>`.
+
+### Amendment: a bar whose time cannot be read (#312)
+
+With the hits on the grid, three logs of one musician (60 to 72 bars each) showed a
+bar whose `time` is `other` (a bar without a snare, a fill, hits near the edge of a
+step) making the band late into a variant, or making it leave one by mistake.
+`setmap`, the format, the log line and the state replies do not change; `ensemble` is
+unchanged.
+
+- **Bars that say nothing.** A bar whose `time` is `other` is a bar in which the time
+  could not be told, and is left out when the `time` that is held is decided: that
+  `time` is the `time` the last `HELD_BARS` read bars with a `time` other than `other`
+  agree on, else the one held before. Those bars need not be next to each other.
+- **Several in a row.** After `OTHER_BARS` (4) read bars in a row whose `time` is
+  `other`, the `time` that is held is `other`, and the bars before them no longer
+  count towards the next `time`. This is also how `other` is first held after the
+  clock starts.
+- Bars with fewer than `fill_hits` hits are not read, as before: they do not count
+  towards `OTHER_BARS` or break a run of them. `four_on_floor`, `hats` and the weight
+  are held as before.
