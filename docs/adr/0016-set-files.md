@@ -2,7 +2,14 @@
 
 - Status: Proposed
 - Date: 2026-11-29
-- Related: RFC 0007, ADR 0008, ADR 0009, ADR 0014, #294, #297, #304
+- Related: RFC 0007, ADR 0008, ADR 0009, ADR 0014, #294, #297, #304, #308
+
+> **Amendment (2026-11-30, #308).** A set names the pad roles of its drum rack
+> (`roles`, optional), because each Live set has its own rack; `play-set` reads the
+> drums with them and gains the control `role`, and says what it read. Format 1 is
+> amended in place, without a new format version, as ADR 0013 and ADR 0014 were: this
+> ADR is still Proposed, and the field is optional, so every set file written before
+> reads as before. See "Format 1" and the amendment "Roles and what was read".
 
 ## Context
 
@@ -83,6 +90,12 @@ reaches Live.
 - `variants`: 1 to 6, each with `name`, `title` (optional) and `move`. The first is
   home and has no `move`. Every other variant has a `move` from
   `grooves.feel.MOVES`, and no move appears twice. Names are unique.
+- `roles` (optional, #308): an object with any of `kick`, `snare` and `hat`, each a
+  list of pad numbers 1 to 14, for example `{"kick": [1], "snare": [3], "hat": [7]}`.
+  A pad not listed is `other`; pads 15 and 16 are never read as drums. A pad in two
+  roles, a pad outside 1 to 14, another role name, or a value that is not a list of
+  whole numbers is an error. Without `roles` a set uses `ensemble.DEFAULT_ROLES`.
+  `SetFile.roles` gives the roles as 16 names, pads 1 to 16.
 - `starts`: for every variant (by name), a note number (0 to 127) for every level, and
   for the break when there is one. No note number appears twice, so each note starts
   one scene.
@@ -91,11 +104,12 @@ reaches Live.
 
 ### Code
 
-- `mpc_iml.sets` (standard library only, no I/O but reading a file): `parse_set`,
+- `mpc_iml.sets` (no I/O but reading a file; it takes `DEFAULT_ROLES` from `ensemble`, #308): `parse_set`,
   `read_set`, `SetFile`, `Variant`, `Cell` (a level, or the break, in a variant, and
   its note).
 - `python -m mpc_iml.sets check <file>…` prints one line for each file or its error,
-  and exits 1 when a file has errors.
+  and exits 1 when a file has errors. The line gives the roles of a set that names
+  them (`roles kick 1, snare 3, hat 7`).
 - The state of the map, which reads the drums bar by bar and says which cell to start,
   is a module of its own without I/O (#297 PR 2). Sending the starts is step 3 of
   RFC 0007.
@@ -151,6 +165,34 @@ control and at every bar line:
 
 The log has one line for every bar line and one for a start sent at step 12
 (`setmap.status`), and one for each `resend`.
+
+### Amendment: roles and what was read (#308)
+
+- **Roles.** `play-set` reads the bars, the feel that is held and the early fill with
+  the roles of the chosen set (`SetFile.roles`); with no set, `DEFAULT_ROLES`.
+- **The feel that is held** goes to the map in every reading, whether or not the
+  tracker holds a groove: the bars of a move can differ too much from each other for
+  the tracker to hold one. It is `None` until a feel is held. The meter still counts
+  only bars with a held groove.
+
+| Control | Args | When |
+| --- | --- | --- |
+| `role` | `<pad 1-16> <kick\|snare\|hat\|other>` | Clock not running. As in `ensemble`: changes the role of one pad until another set is chosen or the data folder is read again; the map is new. |
+
+State replies gain:
+
+- `roles <16 names>`, pads 1 to 16
+- `read <K row> <S row> <H row>`: the pattern of the bar that ended, each row a letter
+  and 16 steps (`K x.......x.x.....`); `-` before a bar is read
+- `feel <time> <four on the floor 0|1> <hats> <weight>`: the feel of that bar, the
+  weight a whole number (`-` when unknown); `- - - -` before a bar is read
+- `held <time> <four on the floor 0|1> <hats> <weight>`: the feel that is held, the
+  same way
+- `moves <moves…>`: the moves from home of the feel that is held (`-` for none)
+
+The log line of every bar line also says these: `…; meter 3; read K x.......x.......
+S ....x.......x... H x.x.x.x.x.x.x.x.; feel normal, hats 8ths, weight 100; held
+normal, hats 8ths, weight 100; moves -`. They say what was read, not a style.
 
 ## Consequences
 

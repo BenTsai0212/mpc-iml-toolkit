@@ -8,6 +8,7 @@ from typing import Any
 import pytest
 
 from mpc_iml.content import ContentError
+from mpc_iml.ensemble import DEFAULT_ROLES
 from mpc_iml.grooves.feel import MOVES
 from mpc_iml.sets import CHANNEL, Cell, Variant, line, main, parse_set, read_set
 
@@ -87,6 +88,7 @@ def test_optional_fields_take_their_defaults() -> None:
     assert found.channel == CHANNEL == 16
     assert found.break_ is None
     assert len(found.cells()) == 9
+    assert found.roles == DEFAULT_ROLES and not found.named_roles
 
 
 def test_the_example_is_valid() -> None:
@@ -297,3 +299,46 @@ def test_check(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     captured = capsys.readouterr()
     assert captured.out.splitlines() == [f"{good}: ok, {line(parse_set(SET))}"]
     assert captured.err == f"error: {bad}: tempo must be a number of BPM, 20-300, got 500\n"
+
+
+def test_roles_name_the_pads_of_kick_snare_and_hat() -> None:
+    found = parse_set(changed(roles={"kick": [1, 5], "snare": [3], "hat": [7, 14]}))
+    assert found.named_roles
+    assert len(found.roles) == 16
+    assert found.roles[:8] == ("kick", "other", "snare", "other", "kick", "other", "hat", "other")
+    assert found.roles[13] == "hat"
+    assert found.roles[14:] == ("other", "other")
+    assert parse_set(changed(roles={})).roles == ("other",) * 16
+    assert parse_set(changed(roles={"snare": []})).roles == ("other",) * 16
+
+
+@pytest.mark.parametrize(
+    ("roles", "words"),
+    [
+        ([1, 2], ("roles must map",)),
+        ({"kick": [0]}, ("roles.kick", "pad 0", "1-14")),
+        ({"hat": [15]}, ("roles.hat", "pad 15", "1-14")),
+        ({"kick": [1], "snare": [2, 1]}, ("roles.snare", "pad 1 is also roles.kick")),
+        ({"kick": [1, 1]}, ("roles.kick", "pad 1 is also roles.kick")),
+        ({"tom": [9]}, ("roles", "'tom' is not a role", "kick, snare, hat")),
+        ({"other": [9]}, ("'other' is not a role",)),
+        ({"kick": 1}, ("roles.kick", "list of pad numbers")),
+        ({"kick": [1.0]}, ("roles.kick", "list of pad numbers")),
+        ({"kick": ["1"]}, ("roles.kick", "list of pad numbers")),
+        ({"kick": [True]}, ("roles.kick", "list of pad numbers")),
+    ],
+)
+def test_wrong_roles_are_refused(roles: Any, words: tuple[str, ...]) -> None:
+    refused(changed(roles=roles), *words)
+
+
+def test_line_and_check_print_the_roles_of_a_set_that_names_them(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    named = changed(roles={"kick": [1, 5], "snare": [3], "hat": [7]})
+    assert line(parse_set(named)).endswith("channel 10, 90 BPM; roles kick 1 5, snare 3, hat 7")
+    assert line(parse_set(changed(roles={"kick": [1]}))).endswith("; roles kick 1, snare -, hat -")
+    path = tmp_path / "test-set.json"
+    path.write_text(json.dumps(named), encoding="utf-8")
+    assert main(["check", str(path)]) == 0
+    assert capsys.readouterr().out.rstrip().endswith("roles kick 1 5, snare 3, hat 7")
