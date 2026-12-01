@@ -7,6 +7,7 @@ written by the tests in `tmp_path/sets/`.
 """
 
 import json
+import math
 from pathlib import Path
 from typing import Any
 
@@ -15,11 +16,21 @@ import pytest
 from mpc_iml.clock import TICKS_PER_BEAT, ClockAccess, MidiClock, Scheduler
 from mpc_iml.events import MidiEvent
 from mpc_iml.grooves.feel import Feel
-from mpc_iml.playset import NEEDS_CLOCK, SETTINGS, PlaySet, held_feel, make_preset
+from mpc_iml.playset import (
+    NEEDS_CLOCK,
+    PLAY_SETTINGS,
+    SETTINGS,
+    HeldParts,
+    PlaySet,
+    held_feel,
+    held_part,
+    hold,
+    make_preset,
+    offset_text,
+)
 from mpc_iml.presets import available_presets
 
 TICK, START, STOP = b"\xf8", b"\xfa", b"\xfc"
-INTERVAL = 60 / 120 / TICKS_PER_BEAT
 STEP = 6
 BAR = 16 * STEP
 KICK, SNARE, HAT, TOM, PAD16 = 36, 37, 38, 44, 51
@@ -61,7 +72,9 @@ class Rig:
         clock: bool = True,
         choose: str | None = "test-set",
         settings: dict[str, Any] | None = None,
+        bpm: float = 120,
     ):
+        self.interval = 60 / bpm / TICKS_PER_BEAT
         self.sent: list[tuple[int, bytes]] = []
         self.log: list[str] = []
         self.reports: list[dict[str, list[Any]]] = []
@@ -102,7 +115,7 @@ class Rig:
     def until(self, tick: int) -> None:
         while self.next_tick < tick:
             self.send(TICK)
-            self.t += INTERVAL
+            self.t += self.interval
             self.next_tick += 1
 
     def play_bars(self, bars: str) -> None:
@@ -126,6 +139,15 @@ class Rig:
 
     def off(self) -> list[tuple[int, int]]:
         return [(t, m[1]) for t, m in self.sent if m[0] & 0xF0 == 0x80]
+
+    def early(self, bar: int, notes: dict[int, tuple[int, ...]], ms: float) -> None:
+        """Play `notes` (note -> steps) in `bar`, each hit `ms` before its step."""
+        hits = sorted((s, n) for n, steps in notes.items() for s in steps)
+        for s, n in hits:
+            tick = bar * BAR + s * STEP
+            t = tick * self.interval - ms / 1000
+            self.until(math.floor(t / self.interval))
+            self.access.deliver(MidiEvent(t, "note_on", 1, 100, n))
 
 
 @pytest.fixture
@@ -246,8 +268,23 @@ def test_the_held_feel_needs_two_bars_that_agree() -> None:
     c = Feel("half", False, "8ths", 80.0)
     assert held_feel([a], None) is None
     assert held_feel([a, b], None) == Feel("normal", False, "8ths", 90.0)
-    assert held_feel([a, c], b) == b
+    assert held_feel([a, c], b) == Feel("normal", False, "8ths", 90.0)
+    assert held_feel([a, c], None) is None
     assert held_feel([a, Feel("normal", False, "8ths")], None) == Feel("normal", False, "8ths")
+
+
+def test_each_part_of_the_feel_is_held_by_itself() -> None:
+    held = Feel("normal", False, "8ths", 100.0)
+    half_8ths = Feel("half", False, "8ths", 90.0)
+    half_16ths = Feel("half", True, "16ths", 70.0)
+    assert held_feel([half_8ths, half_16ths], held) == Feel("half", False, "8ths", 80.0)
+    assert held_feel([half_16ths, half_16ths], held) == Feel("half", True, "16ths", 70.0)
+    parts = hold([Feel("half", False, "8ths"), Feel("half", False, "16ths")], HeldParts())
+    assert parts == HeldParts("half", False, None) and parts.feel is None
+    parts = hold([Feel("normal", False, "16ths"), Feel("half", False, "16ths")], parts)
+    assert parts.feel == Feel("half", False, "16ths")
+    assert held_part(["half"], "normal") == "normal"
+    assert held_part(["half", "normal"], None) is None
 
 
 def test_a_fill_from_beat_3_in_the_last_bar_sends_the_start_before_the_bar_line(
@@ -494,7 +531,7 @@ def test_the_state_and_the_log_say_what_was_read(folder: Path) -> None:
     assert state["moves"] == ["-"]
     assert rig.log[-1] == (
         "play-set: bar 1: home/verse; meter 1; read K x.......x....... S ....x.......x..."
-        " H x.x.x.x.x.x.x.x.; feel normal, hats 8ths, weight 100;"
+        " H x.x.x.x.x.x.x.x.; offset 0 ms; feel normal, hats 8ths, weight 100;"
         " held normal, hats 8ths, weight 100; moves -"
     )
     for bar in range(2, 4):
@@ -549,3 +586,165 @@ def test_bars_whose_feel_differs_from_bar_to_bar_send_nothing(folder: Path) -> N
     rig.until(14 * BAR)
     assert rig.sent == []
     assert rig.state()["held"] == ["normal", 0, "8ths", 100]
+
+
+# Where the hits fall, the shift, the feel held by part and fill-more (#310)
+
+FLOOR_SET: dict[str, Any] = {
+    **SET,
+    "variants": [{"name": "home"}, {"name": "floor", "move": "four-on-the-floor"}],
+    "starts": {"home": {"verse": 36, "chorus": 37}, "floor": {"verse": 40, "chorus": 41}},
+}
+FLOOR = {KICK: (0, 4, 8, 12), SNARE: (4, 12), HAT: (0, 2, 4, 6, 8, 10, 12, 14)}
+FAST = 150
+"""A 16th note is 100 ms: a hit 60 ms early is nearer the step before."""
+
+
+def play_early(rig: Rig, ms: float) -> None:
+    """Home for two bars, then four on the floor for six, every hit `ms` early."""
+    rig.start()
+    for bar in range(8):
+        rig.early(bar, HOME if bar < 2 else FLOOR, ms)
+    rig.until(8 * BAR)
+
+
+def test_hits_played_early_are_read_on_the_beat_with_the_shift(folder: Path) -> None:
+    write_set(folder, FLOOR_SET)
+    rig = Rig(folder, bpm=FAST)
+    play_early(rig, 60)
+    assert rig.sent == []
+    assert rig.state()["read"][0] == "K ...x...x...x...x"
+    assert rig.state()["offset"] == [40]
+    assert "; offset +40 ms; " in rig.log[-1]
+    rig = Rig(folder, bpm=FAST, settings={"shift-ms": 60})
+    play_early(rig, 60)
+    assert rig.on() == [(7 * BAR + STEP, 16, 40, 100)]
+    assert rig.state()["read"][0] == "K x...x...x...x..."
+    assert rig.state()["offset"] == [0]
+    assert "; offset 0 ms; " in rig.log[-1]
+
+
+@pytest.mark.parametrize("ms", [30, 70])
+def test_a_hit_shifted_past_the_bar_line_belongs_to_the_next_bar(folder: Path, ms: int) -> None:
+    rig = Rig(folder, bpm=FAST, settings={"shift-ms": 60})
+    rig.start()
+    rig.early(0, {SNARE: (4,)}, 60)
+    rig.until(BAR - 4)
+    rig.access.deliver(MidiEvent(BAR * rig.interval - ms / 1000, "note_on", 1, 100, KICK))
+    rig.until(BAR + 1)
+    assert rig.state()["read"][:2] == ["K ................", "S ....x..........."]
+    rig.until(2 * BAR + 1)
+    assert rig.state()["read"][0] == "K x..............."
+    assert rig.state()["offset"][0] == 60 - ms
+
+
+@pytest.mark.parametrize(("kick", "sent"), [((0,), True), ((), False)])
+def test_a_hit_shifted_past_the_bar_line_is_in_the_early_reading(
+    folder: Path, kick: tuple[int, ...], sent: bool
+) -> None:
+    """Every hit 60 ms early, read with `shift-ms` 60; the kick on step 0 of bar 7 is
+    played before its bar line. With `fill-more` 2 the fill needs that kick: its kick
+    and snare hits before step 12 are 5, the groove's steps 3."""
+    rig = Rig(folder, bpm=FAST, settings={"shift-ms": 60, "fill-more": 2})
+    rig.start()
+    for bar in range(7):
+        rig.early(bar, HOME, 60)
+    rig.early(7, {**FILL, KICK: kick}, 60)
+    rig.until(7 * BAR + 12 * STEP + 1)
+    assert rig.on() == ([(7 * BAR + 12 * STEP, 16, 37, 100)] if sent else [])
+
+
+def test_shift_ms_and_fill_more_are_controls(folder: Path) -> None:
+    rig = Rig(folder)
+    controls = rig.play.controls()
+    assert set(PLAY_SETTINGS) <= set(controls)
+    state = rig.state()
+    assert (state["shift-ms"], state["fill-more"], state["offset"]) == ([0], [0], ["-"])
+    controls["shift-ms"]([-45.0])
+    controls["fill-more"](["3"])
+    assert (rig.state()["shift-ms"], rig.state()["fill-more"]) == ([-45], [3])
+    assert rig.access.shift_ms == -45.0
+    for name, args in [
+        ("shift-ms", [101]),
+        ("shift-ms", [-101]),
+        ("shift-ms", [1.5]),
+        ("fill-more", [9]),
+        ("fill-more", [-1]),
+        ("fill-more", []),
+    ]:
+        with pytest.raises(ValueError):
+            controls[name](args)
+    assert (rig.state()["shift-ms"], rig.state()["fill-more"]) == ([-45], [3])
+    rig.start()
+    rig.until(STEP)
+    for name in PLAY_SETTINGS:
+        with pytest.raises(ValueError, match="clock is running"):
+            controls[name]([0])
+    assert rig.access.shift_ms == -45.0
+
+
+def test_offset_text() -> None:
+    assert [offset_text(ms) for ms in (None, 0.2, -0.4, 12.4, -45.0)] == [
+        "-",
+        "0",
+        "0",
+        "+12",
+        "-45",
+    ]
+
+
+def test_the_log_says_the_offset_is_unknown_for_a_bar_without_hits(folder: Path) -> None:
+    rig = Rig(folder)
+    rig.start()
+    rig.play_bars("hh")
+    rig.until(3 * BAR + 1)
+    assert rig.state()["offset"] == ["-"]
+    assert (
+        "; read K ................ S ................ H ................; offset -; "
+        in (rig.log[-1])
+    )
+
+
+HALF_16THS = {**HALF, HAT: tuple(range(16))}
+
+
+def test_half_time_held_while_the_hats_change_sends_the_neighbours_start(folder: Path) -> None:
+    rig = Rig(folder)
+    rig.start()
+    rig.bar(0, HOME)
+    rig.bar(1, HOME)
+    for bar in range(2, 8):
+        rig.bar(bar, HALF if bar % 2 else HALF_16THS)
+    rig.until(8 * BAR)
+    assert rig.on() == [(7 * BAR + STEP, 16, 38, 100)]
+    assert rig.state()["held"] == ["half", 0, "8ths", 100]
+
+
+THREE_SNARES = {**HOME, SNARE: (4, 9, 10, 11, 12)}
+ONE_SNARE = {**HOME, SNARE: (4, 10, 12)}
+NO_HATS = {KICK: (0, 8), SNARE: (4, 12)}
+"""`HOME` before the hats come in."""
+
+
+@pytest.mark.parametrize(
+    ("last", "more", "sent"),
+    [
+        (THREE_SNARES, 0, True),
+        (THREE_SNARES, 2, True),
+        (THREE_SNARES, 4, False),
+        (ONE_SNARE, 2, False),
+        (HOME, 0, True),
+        (HOME, 2, False),
+    ],
+)
+def test_fill_more_asks_a_fill_for_more_kicks_and_snares(
+    folder: Path, last: dict[int, tuple[int, ...]], more: int, sent: bool
+) -> None:
+    rig = Rig(folder, settings={"fill-more": more})
+    rig.start()
+    for bar in range(7):
+        rig.bar(bar, NO_HATS if last is HOME else HOME)
+    rig.bar(7, last)
+    rig.until(8 * BAR)
+    expected = [(7 * BAR + 12 * STEP, 16, 37, 100)] if sent else []
+    assert rig.on() == expected

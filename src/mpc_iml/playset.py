@@ -19,27 +19,41 @@ makes the map new (#308).
 **The feel that is held.** The tracker's prototype follows a groove that is similar
 enough to the home groove only after many bars, so the feel is read from the bars:
 each of the last `HELD_BARS` bars with at least `fill_hits` hits gives
-`grooves.feel.feel` of its pattern with the `weight` of its hits; when they all have
-the same `time`, `four_on_floor` and `hats`, that feel (with the mean of the
-weights) is held; otherwise the feel held before stays. The feel that is held goes
+`grooves.feel.feel` of its pattern with the `weight` of its hits. Each part of the
+feel is held by itself (#310): the `time` that is held is the `time` those bars agree
+on, else the one held before, and the same for `four_on_floor` and for `hats`
+(`held_part`); the weight is the mean of those bars. A feel is held once each of the
+three parts has been held, not necessarily in the same bars (`hold`). The feel that is held goes
 to the map in every `Reading`, whether or not the tracker holds a groove (#308): the
 bars of a move can differ too much from each other for the tracker to hold one. It is
 `None` until a feel is held.
 
 **What was read.** The log line of every bar line, and the state replies, also give
-the pattern of the bar that ended (`K`, `S` and `H` rows of 16 steps), its feel, the
-feel that is held and the moves from home (`what_was_read`).
+the pattern of the bar that ended (`K`, `S` and `H` rows of 16 steps), the offset of
+its hits from their steps (`offset_ms`: the circular mean in ms, negative is early;
+`-` for a bar without hits, #310), its feel, the feel that is held and the moves from
+home (`what_was_read`).
+
+**Shift.** The control `shift-ms` (a whole number, `SHIFT_MS` -100 to 100, default 0)
+places every pad hit on the grid as if it had arrived that many ms later
+(`ClockAccess.shift_ms`), for a musician who plays ahead by the latency of the sound
+(#310). A hit that moves past a bar line belongs to the next bar, in its reading and
+in its early reading. With 0 nothing changes.
 
 **Early.** In the last bar of a phrase, at step `EARLY_STEP` (12, `ClockAccess.on_step`),
 the hits of the bar so far (pads 1 to 14) are read against the prototype of the
 groove held at the bar line (`grooves.early.leaving`); that and the number of hits go
-to `Map.early`. A start it returns is sent at once, with its Note Off one 16th note
-later. Nothing is read there when no groove is held, the bar before was not read, or
-the clock did not run from the bar line on.
+to `Map.early`. With `fill-more` above 0 (a whole number, `FILL_MORE` 0 to 8, default
+0, #310), a bar that leaves the groove counts as a fill only when its kick and snare
+hits before step 12 are at least `fill-more` more than the kick and snare steps of the
+prototype before step 12 (`busier`). A start it returns is sent at once, with its Note
+Off one 16th note later. Nothing is read there when no groove is held, the bar before
+was not read, or the clock did not run from the bar line on.
 
-**Settings.** Every field of `setmap.Settings` is a control (`SETTINGS`), refused while
-the clock runs; a value `Settings` refuses changes nothing. A new setting makes the
-map new.
+**Settings.** Every field of `setmap.Settings` is a control (`SETTINGS`), and so are
+`shift-ms` and `fill-more` (`PLAY_SETTINGS`, kept here so that the map stays free of
+patterns), each refused while the clock runs; a value out of range changes nothing. A
+new setting makes the map new.
 
 **Where the band begins.** At the bar line of bar 0 after Start the map, the tracker
 and the held feel are new: home, the lowest level, meter 0. The musician starts Live
@@ -57,6 +71,7 @@ this module and plays as before.
 """
 
 import dataclasses
+import math
 import sys
 import threading
 from collections.abc import Callable, Sequence
@@ -68,24 +83,33 @@ from mpc_iml.content import ContentError
 from mpc_iml.ensemble import DEFAULT_ROLES, ROLES
 from mpc_iml.frames import PADS
 from mpc_iml.grooves import CONTROL_PADS, STEPS, Pattern, Tracker, pattern
-from mpc_iml.grooves.early import EARLY_STEP, leaving
+from mpc_iml.grooves.early import EARLY_STEP, cut, leaving
 from mpc_iml.grooves.feel import Feel, feel, moves, weight
 from mpc_iml.presets import ControlHandler, Preset
 from mpc_iml.setmap import PHRASE, Map, Reading, Settings, Step, status
 from mpc_iml.sets import SetFile, read_set
 
 __all__ = [
+    "FILL_MORE",
     "HELD_BARS",
+    "HeldParts",
     "NAME",
     "NEEDS_CLOCK",
+    "PLAY_SETTINGS",
     "SETTINGS",
+    "SHIFT_MS",
     "SET_FOLDER",
     "START_STEP",
     "START_VELOCITY",
     "PlaySet",
+    "busier",
     "feel_text",
     "held_feel",
+    "held_part",
+    "hold",
     "make_preset",
+    "offset_ms",
+    "offset_text",
     "rows",
 ]
 
@@ -116,25 +140,109 @@ SETTINGS = {
 }
 """The controls (and state replies) of the fields of `setmap.Settings`."""
 
+SHIFT_MS = (-100, 100)
+"""The lowest and highest `shift-ms`."""
+
+FILL_MORE = (0, 8)
+"""The lowest and highest `fill-more`."""
+
+PLAY_SETTINGS = {"shift-ms": SHIFT_MS, "fill-more": FILL_MORE}
+"""The controls (and state replies) of the settings of `play-set` itself (#310), each
+a whole number in the range given, 0 by default."""
+
 ReplyArgs = list[int | float | str]
 
 
-def held_feel(bars: Sequence[Feel], before: Feel | None) -> Feel | None:
-    """The feel held after the feels of the last `HELD_BARS` read `bars`: theirs when
-    they agree on `time`, `four_on_floor` and `hats` (with the mean weight, `None` when
-    one is unknown), else `before`."""
+def held_part[T](values: Sequence[T], before: T | None) -> T | None:
+    """One part of the feel held after the last `HELD_BARS` `values` of that part: the
+    value they agree on, else `before`."""
+    if len(values) < HELD_BARS:
+        return before
+    last = values[-HELD_BARS:]
+    return last[0] if all(v == last[0] for v in last) else before
+
+
+@dataclasses.dataclass(frozen=True)
+class HeldParts:
+    """The parts of the feel that are held, each `None` until it has been held, and
+    the weight of the last bars."""
+
+    time: str | None = None
+    four_on_floor: bool | None = None
+    hats: str | None = None
+    weight: float | None = None
+
+    @property
+    def feel(self) -> Feel | None:
+        """The feel that is held, `None` while a part has never been held."""
+        if self.time is None or self.four_on_floor is None or self.hats is None:
+            return None
+        return Feel(self.time, self.four_on_floor, self.hats, self.weight)
+
+
+def hold(bars: Sequence[Feel], before: HeldParts) -> HeldParts:
+    """The parts held after the feels of the read `bars`: each of `time`,
+    `four_on_floor` and `hats` by itself (`held_part` of the last `HELD_BARS`, from the
+    part of `before`), with the mean weight of those bars (`None` when one is
+    unknown). Fewer than `HELD_BARS` bars change nothing."""
     if len(bars) < HELD_BARS:
         return before
     last = bars[-HELD_BARS:]
-    first = last[0]
-    if any(
-        (f.time, f.four_on_floor, f.hats) != (first.time, first.four_on_floor, first.hats)
-        for f in last
-    ):
-        return before
     weights = [f.weight for f in last]
     mean = None if None in weights else sum(w for w in weights if w is not None) / len(weights)
-    return Feel(first.time, first.four_on_floor, first.hats, mean)
+    return HeldParts(
+        held_part([f.time for f in last], before.time),
+        held_part([f.four_on_floor for f in last], before.four_on_floor),
+        held_part([f.hats for f in last], before.hats),
+        mean,
+    )
+
+
+def held_feel(bars: Sequence[Feel], before: Feel | None) -> Feel | None:
+    """The feel held after the read `bars` when `before` was held (`hold`); `None`
+    while a part has never been held."""
+    if len(bars) < HELD_BARS:
+        return before
+    parts = HeldParts() if before is None else HeldParts(**dataclasses.asdict(before))
+    return hold(bars, parts).feel
+
+
+def offset_ms(hits: Sequence[GridHit]) -> float | None:
+    """How far `hits` fall from their steps: the circular mean of their offsets (a
+    step is a whole turn), in ms at their tempo, negative when early; `None` without
+    hits."""
+    if not hits:
+        return None
+    sin = sum(math.sin(2 * math.pi * h.offset) for h in hits)
+    cos = sum(math.cos(2 * math.pi * h.offset) for h in hits)
+    steps = math.atan2(sin, cos) / (2 * math.pi)
+    lengths = [h.offset_ms / h.offset for h in hits if h.offset]
+    return steps * sum(lengths) / len(lengths) if lengths else 0.0
+
+
+def offset_text(ms: float | None) -> str:
+    """`ms` as a signed whole number (`+12`, `0`, `-45`); `-` for `None`."""
+    if ms is None:
+        return "-"
+    whole = round(ms)
+    return f"{whole:+d}" if whole else "0"
+
+
+def busier(prototype: Pattern, hits: Sequence[GridHit], roles: Sequence[str], more: int) -> bool:
+    """Whether the kick and snare `hits` before `EARLY_STEP` are at least `more` more
+    than the kick and snare steps of `prototype` before it (always with `more` 0)."""
+    if more <= 0:
+        return True
+    held = cut(prototype, EARLY_STEP)
+    played = sum(
+        1
+        for h in hits
+        if h.pad not in CONTROL_PADS
+        and 0 <= h.pad < len(roles)
+        and roles[h.pad] in ("kick", "snare")
+        and 0 <= h.step < EARLY_STEP
+    )
+    return played >= len(held.kick) + len(held.snare) + more
 
 
 def rows(p: Pattern) -> tuple[str, str, str]:
@@ -179,23 +287,30 @@ class PlaySet:
         """Set files with errors at the last read."""
         self.set: SetFile | None = None
         self.settings = Settings()
+        self.shift_ms = 0
+        """`shift-ms` (module docstring)."""
+        self.fill_more = 0
+        """`fill-more` (module docstring)."""
         self._map: Map | None = None
         self._step: Step | None = None
         self._tracker = Tracker()
         self._feels: list[Feel] = []
+        self._parts = HeldParts()
         self._held: Feel | None = None
         self._groove: tuple[int, int] | None = None
         """The bar last read and the groove held in it."""
         self.roles: list[str] = list(DEFAULT_ROLES)
         """The roles in use, pads 1 to 16."""
-        self._read: tuple[Pattern, Feel] | None = None
-        """The pattern and feel of the bar last read."""
+        self._read: tuple[Pattern, Feel, float | None] | None = None
+        """The pattern, feel and offset (ms) of the bar last read."""
 
     def controls(self) -> dict[str, ControlHandler]:
         """The preset controls (`/mpciml/preset/play-set/<name>`)."""
         controls: dict[str, ControlHandler] = {"set": self._set_control}
         for name, field in SETTINGS.items():
             controls[name] = self._setting_control(name, field)
+        for name in PLAY_SETTINGS:
+            controls[name] = self._play_control(name)
         controls["role"] = self._role
         controls["resend"] = self._resend
         controls["learn-start"] = self._learn_start
@@ -205,6 +320,7 @@ class PlaySet:
         """The `Preset.clock` hook: read every bar line and step `EARLY_STEP`."""
         with self._lock:
             self._access = access
+            access.shift_ms = float(self.shift_ms)
         access.on_bar(self.on_bar)
         access.on_step(self.on_step, EARLY_STEP)
         if access.scheduler is None:
@@ -259,6 +375,28 @@ class PlaySet:
                 fields = dataclasses.asdict(self.settings)
                 fields[field] = value
                 self.settings = Settings(**fields)
+                self._new()
+
+        return handle
+
+    def _play_control(self, name: str) -> ControlHandler:
+        low, high = PLAY_SETTINGS[name]
+
+        def handle(args: Sequence[float | int | str]) -> None:
+            with self._lock:
+                if len(args) != 1:
+                    raise ValueError(f"{name} takes one value, got {list(args)}")
+                value = _whole(name, args[0])
+                if not low <= value <= high:
+                    raise ValueError(f"{name} must be {low} to {high}, got {value}")
+                if self._running():
+                    raise ValueError("the clock is running; stop the clock in the DAW first")
+                if name == "shift-ms":
+                    self.shift_ms = value
+                    if self._access is not None:
+                        self._access.shift_ms = float(value)
+                else:
+                    self.fill_more = value
                 self._new()
 
         return handle
@@ -331,6 +469,7 @@ class PlaySet:
         self._step = None
         self._tracker = Tracker()
         self._feels = []
+        self._parts = HeldParts()
         self._held = None
         self._groove = None
         self._read = None
@@ -358,7 +497,7 @@ class PlaySet:
         decision = self._tracker.observe(bar, p)
         self._groove = (bar, decision.groove) if decision.groove is not None else None
         bar_feel = feel(p, weight(h.velocity for h in hits))
-        self._read = (p, bar_feel)
+        self._read = (p, bar_feel, offset_ms(hits))
         self._hold(bar_feel, hits)
         step = self._map.bar(Reading(bar, decision, self._held, len(hits)))
         self._step = step
@@ -377,9 +516,14 @@ class PlaySet:
         for the log line of a bar."""
         with self._lock:
             read = " ".join(rows(self._read[0])) if self._read is not None else "-"
+            offset = offset_text(self._read[2]) if self._read is not None else "-"
+            offset += " ms" if offset != "-" else ""
             bar_feel = feel_text(self._read[1]) if self._read is not None else "-"
             found = " ".join(self._moves()) or "-"
-            return f"read {read}; feel {bar_feel}; held {feel_text(self._held)}; moves {found}"
+            return (
+                f"read {read}; offset {offset}; feel {bar_feel};"
+                f" held {feel_text(self._held)}; moves {found}"
+            )
 
     def _send(self, step: Step, bar: int, at: int) -> None:
         """The start of `step`, if any, at step `at` of `bar`, and its Note Off one 16th
@@ -408,7 +552,9 @@ class PlaySet:
         if prototype is None:
             return False
         hits = [h for h in at.hits if h.pad not in CONTROL_PADS]
-        fill = leaving(prototype, pattern(hits, self.roles))
+        fill = leaving(prototype, pattern(hits, self.roles)) and busier(
+            prototype, hits, self.roles, self.fill_more
+        )
         step = self._map.early(fill, len(hits))
         if step.start is None:
             return False
@@ -422,7 +568,8 @@ class PlaySet:
         if len(hits) < self.settings.fill_hits:
             return
         self._feels = [*self._feels, bar_feel][-HELD_BARS:]
-        self._held = held_feel(self._feels, self._held)
+        self._parts = hold(self._feels, self._parts)
+        self._held = self._parts.feel
 
     def state(self) -> list[tuple[str, ReplyArgs]]:
         """The state replies (ADR 0009)."""
@@ -447,9 +594,11 @@ class PlaySet:
                     ("meter", [meter, full]),
                 ]
             replies += [(name, [getattr(self.settings, field)]) for name, field in SETTINGS.items()]
+            replies += [("shift-ms", [self.shift_ms]), ("fill-more", [self.fill_more])]
             replies += [
                 ("roles", list(self.roles)),
                 ("read", list(rows(self._read[0])) if self._read is not None else ["-"]),
+                ("offset", [_offset_arg(self._read[2] if self._read is not None else None)]),
                 ("feel", _feel_args(self._read[1] if self._read is not None else None)),
                 ("held", _feel_args(self._held)),
                 ("moves", list(self._moves()) or ["-"]),
@@ -458,6 +607,10 @@ class PlaySet:
 
     def _clock_on(self) -> bool:
         return self._access is not None and self._access.scheduler is not None
+
+
+def _offset_arg(ms: float | None) -> int | str:
+    return round(ms) if ms is not None else "-"
 
 
 def _whole(name: str, value: float | int | str) -> int:

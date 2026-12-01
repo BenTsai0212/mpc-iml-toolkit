@@ -2,7 +2,7 @@
 
 - Status: Proposed
 - Date: 2026-11-29
-- Related: RFC 0007, ADR 0008, ADR 0009, ADR 0014, #294, #297, #304, #308
+- Related: RFC 0007, ADR 0008, ADR 0009, ADR 0014, #294, #297, #304, #308, #310
 
 > **Amendment (2026-11-30, #308).** A set names the pad roles of its drum rack
 > (`roles`, optional), because each Live set has its own rack; `play-set` reads the
@@ -10,6 +10,11 @@
 > amended in place, without a new format version, as ADR 0013 and ADR 0014 were: this
 > ADR is still Proposed, and the field is optional, so every set file written before
 > reads as before. See "Format 1" and the amendment "Roles and what was read".
+>
+> **Amendment (2026-12-01, #310).** After the first log of a person playing,
+> `play-set` says where the hits fall, gains the settings `shift-ms` and `fill-more`,
+> and holds each part of the feel by itself. See the amendment "Shift, the feel held
+> by part, and fill-more".
 
 ## Context
 
@@ -205,3 +210,34 @@ normal, hats 8ths, weight 100; moves -`. They say what was read, not a style.
   person in Live, is step 6 of RFC 0007.
 - Launch quantisation other than one bar is not supported: a start would land late or
   early.
+
+### Amendment: shift, the feel held by part, and fill-more (#310)
+
+The first log with what was read (68 bars, one musician) showed hits read one step
+early, a change of `time` waiting on the hats, and fills that added only a hat or a
+snare. `setmap` and the format do not change; `ensemble` is unchanged.
+
+- **Where the hits fall.** The log line of every bar line gives the offset of the
+  bar's hits (pads 1 to 14) from their steps: the circular mean in ms, signed,
+  negative early (`offset -45 ms`; `offset -` for a bar without hits). State reply:
+  `offset <ms or ->`, a whole number.
+- **Shift.** `ClockAccess.shift_ms` (0 unless a preset sets it) places every pad hit
+  that access passes on as if it had arrived that many ms later (`MidiClock.tag`'s
+  `shift_ms`). A hit shifted past a bar line belongs to the next bar, in its
+  `BarStart` and its `StepStart`. `ensemble` does not set it. `play-set` sets it from
+  its setting `shift-ms`.
+- **The feel held by part.** The `time` that is held is the `time` the last
+  `HELD_BARS` read bars agree on, else the one held before; the same for
+  `four_on_floor` and for `hats`. The weight is the mean of those bars. A feel is held
+  once each part has been held.
+- **Fill-more.** In the early reading, a bar that leaves the groove counts as a fill
+  only when its kick and snare hits before step 12 are at least `fill-more` more than
+  the kick and snare steps of the prototype before step 12. It is a setting of
+  `play-set`, not of `setmap.Settings`, so that the map stays free of patterns.
+
+| Control | Args | When |
+| --- | --- | --- |
+| `shift-ms` | a whole number, -100 to 100 (default 0) | Clock not running. Every pad hit is placed as if it had arrived that many ms later; 0 changes nothing. The map is new. |
+| `fill-more` | a whole number, 0 to 8 (default 0) | Clock not running. As above; 0 reads as before. The map is new. |
+
+State replies gain `offset <ms or ->`, `shift-ms <n>` and `fill-more <n>`.

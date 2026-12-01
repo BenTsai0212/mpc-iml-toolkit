@@ -199,11 +199,15 @@ class MidiClock:
         with self._lock:
             return self._position(t)
 
-    def tag(self, event: Event, ticks_per_step: int = SIXTEENTHS) -> GridHit | None:
+    def tag(
+        self, event: Event, ticks_per_step: int = SIXTEENTHS, shift_ms: float = 0.0
+    ) -> GridHit | None:
         """Place a pad hit (`note_on` with velocity above 0) on the grid.
 
         Returns `None` for other events and when `position` is `None`. A hit exactly
-        halfway between two steps goes to the later one.
+        halfway between two steps goes to the later one. With `shift_ms` the hit is
+        placed as if it had arrived that many milliseconds later (`t` is unchanged;
+        `bar`, `step` and the offsets are those of the shifted time).
         """
         if TICKS_PER_BEAT % ticks_per_step:
             raise ValueError(f"ticks_per_step must divide {TICKS_PER_BEAT}: {ticks_per_step}")
@@ -215,7 +219,7 @@ class MidiClock:
         ):
             return None
         with self._lock:
-            position = self._position(event.t)
+            position = self._position(event.t + shift_ms / 1000)
             interval = self._interval()
         if position is None:
             return None
@@ -373,6 +377,13 @@ class ClockAccess:
     by an earlier preset stop when another one loads. With sync off, `clock` and
     `scheduler` are `None`: `state()` is `off`, `position` is `None`, `on_hit` never
     fires, and `on_pad` and `send_now` still work.
+
+    `shift_ms` (0 unless the preset sets it, #310) places every pad hit this access
+    passes to its callbacks as if it had arrived that many milliseconds later
+    (`MidiClock.tag`), for a musician who plays ahead of the beat by the latency of
+    the sound. A hit shifted past a bar line belongs to the next bar. A hit shifted
+    back (`shift_ms` below 0) into a bar whose line has passed is not in any
+    `BarStart`.
     """
 
     def __init__(
@@ -400,6 +411,9 @@ class ClockAccess:
         self._last_tick = -1
         self._heard_from: int | None = None
         self._fired: int | None = None
+        self.shift_ms = 0.0
+        """Milliseconds added to the time of every pad hit before it is placed on the
+        grid (class docstring)."""
 
     def state(self) -> ClockState:
         """The clock's current snapshot (`off` without sync)."""
@@ -508,11 +522,12 @@ class ClockAccess:
         ):
             return
         tags: dict[int, GridHit | None] = {}
+        shift_ms = self.shift_ms
 
         def tag(ticks_per_step: int) -> GridHit | None:
             if ticks_per_step not in tags:
                 clock = self._clock
-                tags[ticks_per_step] = clock.tag(event, ticks_per_step) if clock else None
+                tags[ticks_per_step] = clock.tag(event, ticks_per_step, shift_ms) if clock else None
             return tags[ticks_per_step]
 
         with self._bar_lock:

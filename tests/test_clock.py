@@ -538,3 +538,34 @@ def test_a_failing_step_callback_is_logged() -> None:
     engine.tick()
     assert len(steps) == 1
     assert "step callback failed" in engine.lines[0]
+
+
+def test_a_shift_places_a_hit_as_if_it_arrived_later() -> None:
+    clock, daw = MidiClock(), Daw(120.0, jitter=0.0)
+    daw.send(clock, START)
+    daw.ticks(clock, 4 * 96 + 6 * 5 + 1)
+    true_time = (4 * 96 + 6 * 5) * daw.interval
+    early = note_on(true_time - 0.045)
+    hit = clock.tag(early, shift_ms=45.0)
+    assert hit is not None and hit.t == early.t
+    assert (hit.bar, hit.step) == (4, 5) and hit.offset_ms == pytest.approx(0.0, abs=1e-6)
+    hit = clock.tag(early, shift_ms=-40.0)
+    assert hit is not None
+    assert (hit.bar, hit.step) == (4, 4) and hit.offset_ms == pytest.approx(40.0)
+    assert clock.tag(early) == clock.tag(early, shift_ms=0.0)
+
+
+@pytest.mark.parametrize(("shift_ms", "bar", "step"), [(0.0, 0, 15), (60.0, 1, 0)])
+def test_the_shift_of_an_access_moves_a_hit_into_the_next_bar(
+    shift_ms: float, bar: int, step: int
+) -> None:
+    engine = Engine()
+    engine.access.on_bar(engine.bars.append)
+    engine.access.shift_ms = shift_ms
+    engine.send(START)
+    engine.tick(BAR)
+    engine.hit(-3, note=38)
+    engine.tick(BAR + 1)
+    hits = [(h.bar, h.step, h.pad) for b in engine.bars for h in b.hits]
+    assert hits == [(bar, step, 2)]
+    assert [h.bar for h in engine.bars[bar + 1].hits] == [bar]
