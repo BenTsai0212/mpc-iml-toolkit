@@ -50,6 +50,7 @@ import sys
 import threading
 import time
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -96,6 +97,7 @@ from mpc_iml.sources import (
     ReplaySource,
     RtMidiClockBackend,
 )
+from mpc_iml.takes import Take
 
 __all__ = [
     "CONTROL_PORT",
@@ -333,6 +335,7 @@ class Engine:
         self._clock_lock = threading.Lock()
         self._clock_reported: tuple[str, int, int] | None = None
         self._t0 = time.monotonic()
+        self._take_out: Take | None = None
         try:
             found = self._find(preset)
         except ControlError as error:
@@ -1038,6 +1041,11 @@ class Engine:
         loop.rate = self._rate
         return loop
 
+    def keep_take(self, take: Take) -> None:
+        """Give `take` every event read from the source and every clock message, with
+        the time the engine uses (#314); call before `start()`."""
+        self._take_out = take
+
     def _open_output(self, output: OscOutput | MidiCcOutput, first_osc: bool) -> ValuesSender:
         if isinstance(output, OscOutput):
             port = output.port
@@ -1105,6 +1113,8 @@ class Engine:
     def _on_event(self, event: Event) -> None:
         """Feed clock bytes to the clock, give pad hits to the preset's clock hook, and
         report a pad hit (`/mpciml/pad/hit`, pads 1-16, any bank) while selecting."""
+        if self._take_out is not None:
+            self._take_out.event(event)
         if self._clock is not None:
             if isinstance(event, RawMidiEvent) and event.data[:1] and event.data[0] in CLOCK_BYTES:
                 self._clock_changed(self._clock.feed(event.data, event.t), event.t)
@@ -1177,6 +1187,8 @@ class Engine:
         """One message from the clock input (on its thread)."""
         t = self._clock_now()
         if t is not None and self._clock is not None:
+            if self._take_out is not None:
+                self._take_out.clock(data, t)
             self._clock_changed(self._clock.feed(data, t), t)
 
     def _clock_changed(self, state: ClockState, t: float) -> None:
@@ -1323,6 +1335,11 @@ def add_engine_options(parser: argparse.ArgumentParser) -> None:
         default=0.0,
         help="send notes scheduled on the clock this many ms early (default 0)",
     )
+    parser.add_argument(
+        "--takes",
+        help="keep this run as a take in this folder (created if missing): everything the"
+        " engine read and logged (#314)",
+    )
 
 
 def _beats_per_bar(value: str) -> int:
@@ -1360,6 +1377,15 @@ def run(args: argparse.Namespace, on_started: Callable[["Engine"], None] | None 
     `on_started` is called once the engine listens, for example to open a front end
     that says `hello` as soon as it opens.
     """
+    takes = args.takes
+    if takes is not None and args.replay:
+        print(
+            "error: --takes keeps what the engine reads from the MPC and the clock;"
+            " a --replay already is a recording, so it is not kept again",
+            file=sys.stderr,
+        )
+        return 2
+    started = datetime.now()
     source: LiveSource | ReplaySource
     if args.replay:
         source = ReplaySource(args.replay, realtime=True)
@@ -1385,12 +1411,39 @@ def run(args: argparse.Namespace, on_started: Callable[["Engine"], None] | None 
             clock_port=args.clock_port,
             beats_per_bar=args.beats_per_bar,
             clock_lead_ms=args.clock_lead_ms,
+            midi_backend=RtMidiOutBackend,
+            clock_backend=RtMidiClockBackend,
         )
     except PresetError as error:
         print(f"error: {error}", file=sys.stderr)
         if isinstance(source, LiveSource):
             source.close()
         return 2
+    if takes is None:
+        return _serve(engine, args, on_started)
+    try:
+        take = Take(takes, started)
+    except OSError as error:
+        print(f"error: cannot keep a take in {takes}: {error}", file=sys.stderr)
+        engine.close()
+        return 1
+    engine.keep_take(take)
+    print(f"Take: {take.events_path} and {take.log_path}")
+    try:
+        with take.capturing():
+            return _serve(engine, args, on_started)
+    finally:
+        take.close()
+        print(
+            f"Take: {take.event_count} events in {take.events_path},"
+            f" {take.line_count} lines in {take.log_path}"
+        )
+
+
+def _serve(
+    engine: "Engine", args: argparse.Namespace, on_started: Callable[["Engine"], None] | None
+) -> int:
+    """Start `engine` and serve until Ctrl-C; always closes it."""
     try:
         engine.start()
     except Exception as error:
