@@ -353,7 +353,10 @@ every line it and the preset logged, as printed. The names are the local time th
 engine started; an existing file is never overwritten (a second run in the same
 second gets `-2`). The engine prints both paths when it starts and, after Ctrl-C, the
 number of events and lines written; nothing else changes. `--takes` with
-`--replay` is refused. Takes are your own material: keep them outside the
+`--replay` is refused. With `--clock` or `--clock-port` a third file,
+`take-<YYYYMMDD-HHMMSS>.clock.jsonl`, holds one line per clock message in the
+recording with its time there (`t`) and the sender's own time stamp (`stamp`, seconds
+since the first clock message), and both lines also name it (#316). Takes are your own material: keep them outside the
 repository, for example `--takes mpc-iml-data/takes` (git ignores the data folder).
 
 Protocol 1.3 adds kits for presets with named outputs (`pressure`; see

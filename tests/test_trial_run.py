@@ -79,7 +79,7 @@ class FakeDaw:
 
     def __init__(self) -> None:
         self.opened = ""
-        self.callback: Callable[[bytes], None] | None = None
+        self.callback: Callable[[bytes, float], None] | None = None
 
     def port_names(self) -> list[str]:
         return []
@@ -90,7 +90,7 @@ class FakeDaw:
     def open_virtual(self, name: str) -> None:
         self.opened = name
 
-    def set_callback(self, callback: Callable[[bytes], None]) -> None:
+    def set_callback(self, callback: Callable[[bytes, float], None]) -> None:
         self.callback = callback
 
     def close(self) -> None:
@@ -99,7 +99,7 @@ class FakeDaw:
     def play(self) -> None:
         assert self.callback is not None
         for data in BAR:
-            self.callback(data)
+            self.callback(data, 0.0)
 
 
 class FakeMpc:

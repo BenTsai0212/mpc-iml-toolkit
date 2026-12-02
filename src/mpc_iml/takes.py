@@ -13,6 +13,13 @@ as raw `midi` events, as `python -m mpc_iml.record --clock` writes them. The
 `.log` file holds every line written to standard error while the take is open (the
 engine's and the preset's log lines), as printed. Nothing the engine does changes.
 
+With a clock input there is a third file, `take-<YYYYMMDD-HHMMSS>.clock.jsonl`
+(#316): one JSON line per clock message in the recording, in the same order, with
+`t` (its time in the recording, when it arrived) and `stamp` (the running sum, in
+seconds, of the times the MIDI library reported for the messages on the clock port
+since the first clock message of the run: the sender's own time stamps). It only
+sits beside the take; the engine still follows the clock by arrival time.
+
 Takes are the musician's own material: keep them outside the repository.
 """
 
@@ -32,43 +39,51 @@ from mpc_iml.sources import CLOCK_BYTES
 PREFIX = "take-"
 
 
-def _open_new(folder: Path, started: datetime) -> tuple[Path, IO[str], Path, IO[str]]:
-    """Create the two files of a take under the first free name."""
+def _open_new(
+    folder: Path, started: datetime, suffixes: tuple[str, ...]
+) -> list[tuple[Path, IO[str]]]:
+    """Create the files of a take, one per suffix, under the first free name."""
     stem = PREFIX + started.strftime("%Y%m%d-%H%M%S")
     number = 1
     while True:
         name = stem if number == 1 else f"{stem}-{number}"
         number += 1
-        events_path, log_path = folder / f"{name}.jsonl", folder / f"{name}.log"
-        if events_path.exists() or log_path.exists():
+        paths = [folder / f"{name}{suffix}" for suffix in suffixes]
+        if any(path.exists() for path in paths):
             continue
+        opened: list[tuple[Path, IO[str]]] = []
         try:
-            events = events_path.open("x", encoding="utf-8")
+            for path in paths:
+                opened.append((path, path.open("x", encoding="utf-8")))
         except FileExistsError:
+            for path, file in opened:
+                file.close()
+                path.unlink()
             continue
-        try:
-            log = log_path.open("x", encoding="utf-8")
-        except FileExistsError:
-            events.close()
-            events_path.unlink()
-            continue
-        return events_path, events, log_path, log
+        return opened
 
 
 class Take:
-    """The two files of one take, open until `close()`; every method may be called
-    from any thread."""
+    """The files of one take, open until `close()`; every method may be called from
+    any thread. `clock` adds the third file of clock stamps (`clock_path`, else
+    `None`)."""
 
-    def __init__(self, folder: Path | str, started: datetime | None = None) -> None:
+    def __init__(
+        self, folder: Path | str, started: datetime | None = None, clock: bool = False
+    ) -> None:
         folder = Path(folder)
         folder.mkdir(parents=True, exist_ok=True)
-        self.events_path, self._events, self.log_path, self._log = _open_new(
-            folder, started or datetime.now()
-        )
+        suffixes = (".jsonl", ".log", ".clock.jsonl") if clock else (".jsonl", ".log")
+        files = _open_new(folder, started or datetime.now(), suffixes)
+        (self.events_path, self._events), (self.log_path, self._log) = files[:2]
+        self.clock_path: Path | None = files[2][0] if clock else None
+        self._stamps: IO[str] | None = files[2][1] if clock else None
         self._lock = threading.Lock()
         self._closed = False
         self.event_count = 0
         self.line_count = 0
+        self.stamp_count = 0
+        self._stamp: float | None = None
         self._events.write(json.dumps(header_to_dict(Header())) + "\n")
         self._events.flush()
 
@@ -76,11 +91,25 @@ class Take:
         """Write one event the engine read from its source."""
         self._write_event(event)
 
-    def clock(self, data: bytes, t: float) -> None:
+    def clock(self, data: bytes, t: float, delta: float = 0.0) -> None:
         """Write one message from the clock input, at the time the engine used;
-        anything but a clock message is left out, as `record --clock` does."""
-        if data[:1] and data[0] in CLOCK_BYTES:
-            self._write_event(RawMidiEvent(t, data))
+        anything but a clock message is left out, as `record --clock` does. `delta`
+        is the time the MIDI library reported for the message (seconds since the
+        previous message on the port); it goes to the clock stamps file."""
+        is_clock = bool(data[:1]) and data[0] in CLOCK_BYTES
+        line = json.dumps(event_to_dict(RawMidiEvent(t, data))) + "\n" if is_clock else ""
+        with self._lock:
+            if self._stamp is not None:
+                self._stamp += delta
+            elif is_clock:
+                self._stamp = 0.0
+            if self._closed or not is_clock:
+                return
+            self._events.write(line)
+            self.event_count += 1
+            if self._stamps is not None:
+                self._stamps.write(json.dumps({"t": t, "stamp": self._stamp}) + "\n")
+                self.stamp_count += 1
 
     def _write_event(self, event: Event) -> None:
         line = json.dumps(event_to_dict(event)) + "\n"
@@ -101,13 +130,15 @@ class Take:
                 self._log.flush()
 
     def close(self) -> None:
-        """Close both files with everything written so far (idempotent)."""
+        """Close the files with everything written so far (idempotent)."""
         with self._lock:
             if self._closed:
                 return
             self._closed = True
             self._events.close()
             self._log.close()
+            if self._stamps is not None:
+                self._stamps.close()
 
     @contextmanager
     def capturing(self) -> Iterator[None]:

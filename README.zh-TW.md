@@ -290,7 +290,9 @@ uv run python -m mpc_iml.engine my-data --replay tests/fixtures/recordings/hold-
 `python -m mpc_iml.record --clock` 的寫法相同，`python -m mpc_iml.grid` 可讀），以及
 `take-<YYYYMMDD-HHMMSS>.log`，即 engine 與 preset 印出的每一行。檔名是 engine 啟動時的本地時間；
 不覆寫已有的檔案（同一秒的第二次執行加上 `-2`）。engine 啟動時印出兩個路徑，Ctrl-C 後印出寫入的
-事件數與行數；其他行為不變。`--takes` 與 `--replay` 一起使用時會被拒絕。take 是音樂家自己的素材：
+事件數與行數；其他行為不變。`--takes` 與 `--replay` 一起使用時會被拒絕。有 `--clock` 或 `--clock-port` 時另寫第三個檔案
+`take-<YYYYMMDD-HHMMSS>.clock.jsonl`：錄音中的每個 clock 訊息一行，含錄音中的時間（`t`）與傳送端
+自己的時間戳（`stamp`，從第一個 clock 訊息起的秒數），啟動與停止時印出的兩行也寫出它（#316）。take 是音樂家自己的素材：
 放在 repo 之外，例如 `--takes mpc-iml-data/takes`（git 忽略資料資料夾）。
 
 1.3 版為有輸出名稱的 preset（`pressure`；見[輸出名稱、module 與 kit](#輸出名稱module-與-kit)）

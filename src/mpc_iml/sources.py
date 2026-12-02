@@ -151,8 +151,10 @@ class ClockInputBackend(Protocol):
         """Create a virtual input port that other applications see as a destination."""
         ...
 
-    def set_callback(self, callback: Callable[[bytes], None]) -> None:
-        """Call `callback` with each complete message, on the backend's thread."""
+    def set_callback(self, callback: Callable[[bytes, float], None]) -> None:
+        """Call `callback` with each complete message and the time the MIDI library
+        reports for it (seconds since the previous message on the port, from the
+        sender's time stamps; #316), on the backend's thread."""
         ...
 
     def close(self) -> None: ...
@@ -176,8 +178,10 @@ class RtMidiClockBackend:
     def open_virtual(self, name: str) -> None:
         self._midi_in.open_virtual_port(name)
 
-    def set_callback(self, callback: Callable[[bytes], None]) -> None:
-        self._midi_in.set_callback(lambda message, _: callback(bytes(message[0])))
+    def set_callback(self, callback: Callable[[bytes, float], None]) -> None:
+        self._midi_in.set_callback(
+            lambda message, _: callback(bytes(message[0]), float(message[1]))
+        )
 
     def close(self) -> None:
         self._midi_in.cancel_callback()
@@ -186,7 +190,8 @@ class RtMidiClockBackend:
 
 
 class ClockInput:
-    """The port MIDI clock arrives on; passes each message to `on_message`.
+    """The port MIDI clock arrives on; passes each message to `on_message`, with the
+    time the MIDI library reports for it (seconds since the previous message, #316).
 
     `port_match` `None` opens a virtual input called `name` (`CLOCK_PORT_NAME`
     unless given, for example `mpc-iml trial clock` for the trial's recorder, #197);
@@ -195,7 +200,7 @@ class ClockInput:
 
     def __init__(
         self,
-        on_message: Callable[[bytes], None],
+        on_message: Callable[[bytes, float], None],
         port_match: str | None = None,
         backend: Callable[[], ClockInputBackend] = RtMidiClockBackend,
         name: str = CLOCK_PORT_NAME,
