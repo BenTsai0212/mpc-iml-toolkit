@@ -10,7 +10,7 @@ import pytest
 from mpc_iml.content import ContentError
 from mpc_iml.ensemble import DEFAULT_ROLES
 from mpc_iml.grooves.feel import MOVES
-from mpc_iml.sets import CHANNEL, Cell, Variant, line, main, parse_set, read_set
+from mpc_iml.sets import CHANNEL, SET_SETTINGS, Cell, Variant, line, main, parse_set, read_set
 
 EXAMPLE = Path(__file__).parent.parent / "examples" / "sets" / "harbour-lights.json"
 
@@ -358,3 +358,92 @@ def test_varied_is_a_move_a_variant_may_name() -> None:
     )
     assert found.variant("around").move == "varied"
     refused(changed(variants=[{"name": "home"}, {"name": "x", "move": "swing"}]), "varied")
+
+
+def test_settings_name_controls_of_play_set() -> None:
+    assert SET_SETTINGS == (
+        "down",
+        "fill-bars",
+        "fill-hits",
+        "gate",
+        "gate-bars",
+        "half-time",
+        "meter-bars",
+        "sparse-hits",
+        "fill-more",
+    )
+    found = parse_set(changed(settings={"sparse-hits": 5, "down": "sparse"}))
+    assert found.named_settings
+    assert list(found.settings.items()) == [("down", "sparse"), ("sparse-hits", 5)]
+    every = {
+        "down": "sparse",
+        "fill-bars": "any",
+        "fill-hits": 3,
+        "gate": "off",
+        "gate-bars": 1,
+        "half-time": "level",
+        "meter-bars": 2,
+        "sparse-hits": 0,
+        "fill-more": 8,
+    }
+    assert parse_set(changed(settings=every)).settings == every
+    empty = parse_set(changed(settings={}))
+    assert empty.named_settings and empty.settings == {}
+    without = parse_set(SET)
+    assert not without.named_settings and without.settings == {}
+
+
+KEYS = "keys: down, fill-bars, fill-hits, gate, gate-bars, half-time, meter-bars, sparse-hits"
+
+
+@pytest.mark.parametrize(
+    ("settings", "words"),
+    [
+        ([1, 2], ("settings must map", KEYS)),
+        ({"shift-ms": 10}, ("settings: 'shift-ms' is not a setting", KEYS + ", fill-more")),
+        ({"down": "up"}, ("settings.down: 'up' is refused", "one of fill, sparse", KEYS)),
+        ({"down": 1}, ("settings.down: 1 is refused: text", KEYS)),
+        ({"fill-bars": "first"}, ("settings.fill-bars: 'first'", KEYS)),
+        ({"gate": "none"}, ("settings.gate: 'none'", KEYS)),
+        ({"half-time": "beat"}, ("settings.half-time: 'beat'", KEYS)),
+        ({"fill-hits": -1}, ("settings.fill-hits: -1", "at least 0", KEYS)),
+        ({"sparse-hits": "5"}, ("settings.sparse-hits: '5'", "a whole number", KEYS)),
+        ({"sparse-hits": 2.5}, ("settings.sparse-hits: 2.5", "a whole number", KEYS)),
+        ({"sparse-hits": True}, ("settings.sparse-hits: True", "a whole number", KEYS)),
+        ({"meter-bars": 0}, ("settings.meter-bars: 0", "meter-bars must be at least 1", KEYS)),
+        ({"meter-bars": 2}, ("settings.meter-bars: 2", "gate-bars must be 0 to meter-bars", KEYS)),
+        ({"gate-bars": 9}, ("settings.gate-bars: 9", "gate-bars must be 0 to meter-bars", KEYS)),
+        (
+            {"gate-bars": 6, "meter-bars": 5},
+            ("settings.gate-bars: 6", "gate-bars must be 0 to meter-bars", KEYS),
+        ),
+        ({"fill-more": 9}, ("settings.fill-more: 9", "fill-more must be 0 to 8", KEYS)),
+        ({"fill-more": -1}, ("settings.fill-more: -1", KEYS)),
+    ],
+)
+def test_wrong_settings_are_refused(settings: Any, words: tuple[str, ...]) -> None:
+    refused(changed(settings=settings), *words)
+
+
+def test_settings_together_are_checked_together() -> None:
+    found = parse_set(changed(settings={"meter-bars": 2, "gate-bars": 1}))
+    assert found.settings == {"gate-bars": 1, "meter-bars": 2}
+
+
+def test_line_and_check_print_the_settings_of_a_set_that_names_them(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    named = changed(roles={"kick": [1]}, settings={"sparse-hits": 5, "down": "sparse"})
+    assert line(parse_set(named)).endswith(
+        "; roles kick 1, snare -, hat -; settings down sparse, sparse-hits 5"
+    )
+    assert line(parse_set(changed(settings={}))).endswith("90 BPM; settings -")
+    assert "settings" not in line(parse_set(SET))
+    path = tmp_path / "test-set.json"
+    path.write_text(json.dumps(named), encoding="utf-8")
+    assert main(["check", str(path)]) == 0
+    assert capsys.readouterr().out.rstrip().endswith("; settings down sparse, sparse-hits 5")
+    bad = tmp_path / "bad.json"
+    bad.write_text(json.dumps(changed(name="bad", settings={"down": "up"})), encoding="utf-8")
+    assert main(["check", str(bad)]) == 1
+    assert "settings.down: 'up' is refused" in capsys.readouterr().err

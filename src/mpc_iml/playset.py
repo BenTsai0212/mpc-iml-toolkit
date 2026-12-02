@@ -76,6 +76,15 @@ was not read, or the clock did not run from the bar line on.
 patterns), each refused while the clock runs; a value out of range changes nothing. A
 new setting makes the map new.
 
+**The set's settings** (#324). Choosing a set (the control `set`, or the data folder
+read again while it is chosen) gives each setting a set file may name (every field of
+`setmap.Settings`, and `fill-more`) the file's value (`SetFile.settings`), or its
+default when the file does not name it, and logs one line that names them when the
+file has `settings`. So a setting sent as a control before the set was chosen is
+replaced. `shift-ms` is left as it is: it belongs to the machine, not to the set. A
+control sent after that changes the setting until the set is chosen again or the data
+folder is read again, as `role` does for the roles.
+
 **Where the band begins.** At the bar line of bar 0 after Start the map, the tracker
 and the held feel are new: home, the lowest level, meter 0. The musician starts Live
 by launching that scene; nothing is sent for it. An incomplete bar is not read (the
@@ -110,7 +119,7 @@ from mpc_iml.grooves.early import EARLY_STEP, cut, leaving
 from mpc_iml.grooves.feel import Feel, distance, feel, moves, weight
 from mpc_iml.presets import ControlHandler, Preset
 from mpc_iml.setmap import PHRASE, Map, Reading, Settings, Step, status
-from mpc_iml.sets import SetFile, read_set
+from mpc_iml.sets import FILL_MORE, SETTINGS, SetFile, read_set, settings_text
 
 __all__ = [
     "BASE_BARS",
@@ -164,23 +173,8 @@ START_STEP = 1
 
 NEEDS_CLOCK = f"{NAME}: needs MIDI clock (start the engine with --clock); nothing is sent"
 
-SETTINGS = {
-    "down": "down",
-    "fill-bars": "fill_bars",
-    "fill-hits": "fill_hits",
-    "gate": "gate",
-    "gate-bars": "gate_bars",
-    "half-time": "half_time",
-    "meter-bars": "meter_bars",
-    "sparse-hits": "sparse_hits",
-}
-"""The controls (and state replies) of the fields of `setmap.Settings`."""
-
 SHIFT_MS = (-100, 100)
 """The lowest and highest `shift-ms`."""
-
-FILL_MORE = (0, 8)
-"""The lowest and highest `fill-more`."""
 
 PLAY_SETTINGS = {"shift-ms": SHIFT_MS, "fill-more": FILL_MORE}
 """The controls (and state replies) of the settings of `play-set` itself (#310), each
@@ -555,6 +549,14 @@ class PlaySet:
     def _choose(self, found: SetFile | None) -> None:
         self.set = found
         self.roles = list(found.roles if found is not None else DEFAULT_ROLES)
+        if found is not None:
+            fields = {SETTINGS[k]: v for k, v in found.settings.items() if k in SETTINGS}
+            self.settings = Settings(**fields)  # type: ignore[arg-type]
+            fill_more = found.settings.get("fill-more", 0)
+            self.fill_more = fill_more if isinstance(fill_more, int) else 0
+            if found.named_settings:
+                text = settings_text(found.settings)
+                self._log(f"{NAME}: set {found.name!r} plays with settings {text}")
         self._new()
 
     def _new(self) -> None:
