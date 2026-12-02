@@ -35,15 +35,18 @@ to the map in every `Reading`, whether or not the tracker holds a groove (#308):
 bars of a move can differ too much from each other for the tracker to hold one. It is
 `None` until a feel is held.
 
-**The base bar** (#320). Whether a bar is `varied` is read against the base bar, the
-bar the musician keeps returning to (`grooves.feel.feel`'s `base`). Among the last
-`BASE_BARS` read bars (those with at least `fill_hits` hits) whose `time` and
-`four_on_floor` are the ones that are held, the base bar is the one that the most
-other of those bars match (`grooves.feel.distance` 0); it needs at least one other,
-and the latest wins a tie (`base_bar`). Once found it stays until another is found.
-When the `time` or the `four_on_floor` that is held changes, there is no base bar until
-one is found among the bars read from then on. A bar is read against the base bar kept
-before it, so its `time` and `four_on_floor` are compared with the ones that are held.
+**The base bar** (#320, #322). Whether a bar is `varied` is read against the base bar,
+home's bar (`grooves.feel.feel`'s `base`), as every other move is read against home.
+After the map begins, among the last `BASE_BARS` read bars (those with at least
+`fill_hits` hits) whose `time` and `four_on_floor` are the ones that are held, the
+home bar is the one that the most other of those bars match (`grooves.feel.distance`
+0); it needs at least one other, and the latest wins a tie (`base_bar`). It is found
+once and kept until the map begins again (playing around it, or settling on another
+pattern, does not replace it). The `time` and `four_on_floor` held when it was found
+are home's: while the ones held differ from them there is no base bar (no bar is
+varied), and when they are home's again the base bar is the home bar at once. A bar is
+read against the base bar kept before it, so its `time` and `four_on_floor` are
+compared with the ones that are held.
 
 **What was read.** The log line of every bar line, and the state replies, also give
 the pattern of the bar that ended (`K`, `S` and `H` rows of 16 steps), the offset of
@@ -380,8 +383,13 @@ class PlaySet:
         self._time = HeldTime()
         self._held: Feel | None = None
         self._bars: list[tuple[Pattern, Feel]] = []
-        """The last read bars since the held `time` or `four_on_floor` changed."""
+        """The last read bars since the held `time` or `four_on_floor` changed, until the
+        home bar is found."""
         self._skeleton: tuple[str | None, bool | None] = (None, None)
+        """The held `time` and `four_on_floor` of `_bars`; home's once the home bar is
+        found."""
+        self._home: Pattern | None = None
+        """The home bar, the base bar of home's `time` and `four_on_floor` (#322)."""
         self._base: Pattern | None = None
         self._groove: tuple[int, int] | None = None
         """The bar last read and the groove held in it."""
@@ -560,6 +568,7 @@ class PlaySet:
         self._held = None
         self._bars = []
         self._skeleton = (None, None)
+        self._home = None
         self._base = None
         self._groove = None
         self._read = None
@@ -663,12 +672,13 @@ class PlaySet:
         self._parts = hold(self._feels, self._parts, self._time.time)
         self._held = self._parts.feel
         skeleton = (self._parts.time, self._parts.four_on_floor)
-        if skeleton != self._skeleton:
-            self._skeleton, self._bars, self._base = skeleton, [], None
-        self._bars = [*self._bars, (p, bar_feel)][-BASE_BARS:]
-        found = base_bar(self._bars, *skeleton)
-        if found is not None:
-            self._base = found
+        if self._home is None:
+            if skeleton != self._skeleton:
+                self._skeleton, self._bars = skeleton, []
+            self._bars = [*self._bars, (p, bar_feel)][-BASE_BARS:]
+            self._home = base_bar(self._bars, *skeleton)
+        # once the home bar is found, `_skeleton` is home's
+        self._base = self._home if skeleton == self._skeleton else None
 
     def state(self) -> list[tuple[str, ReplyArgs]]:
         """The state replies (ADR 0009)."""

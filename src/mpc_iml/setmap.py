@@ -44,11 +44,11 @@ included: the groove stays through a fill.
    counts there replaces what was returned (rule 5) and returns the start at once;
    that bar's reading is then not read as a fill again. With `fill_bars` `any`, a
    fill too late for `early` waits for the next phrase.
-   **While varied** (#320): when the set has a variant whose move is `varied` and the
-   feel of the last reading is varied (`Feel.varied`, the musician playing around the
-   groove), `early` counts no fill: the bars around it differ as much as it does. The
-   start returned at the bar line (for that variant) is the one that is sent. Once the
-   feel is no longer varied, fills count as before.
+   **Into varied** (#320, #322): in a bar at whose bar line the map returned the start
+   of a change to a variant whose move is `varied` (the musician playing around the
+   groove), `early` counts no fill: the bars around it differ as much as it does, and
+   the start returned at the bar line is the one that is sent. In every other bar
+   fills count as above, also while the band is at that variant and `varied` is held.
 7. **Meter.** One more for every bar with a held groove and no start returned; 0 when
    a start is returned; never above `meter_bars`; `full` at `meter_bars`. The meter
    never returns a start by itself.
@@ -191,8 +191,8 @@ class Map:
         self._flight: tuple[Cell, str, int] | None = None
         self._early_bar: int | None = None  # the bar whose fill `early` took
         self._early_done = False
-        self._answers_varied = any(v.move == "varied" for v in self.set.variants)
-        self._varied = False  # whether the feel of the last reading is varied
+        self._varied = {v.name for v in self.set.variants if v.move == "varied"}
+        self._into_varied: int | None = None  # the bar going into such a variant (rule 6)
 
     @property
     def at(self) -> Cell:
@@ -215,6 +215,8 @@ class Map:
             if planned is not None:
                 start, why = planned
                 self._send(start, why, reading.bar + 1)
+                if why == "move" and start.variant in self._varied:
+                    self._into_varied = reading.bar + 1
         if start is not None:
             self.meter = 0
         elif reading.decision.groove is not None:
@@ -228,7 +230,7 @@ class Map:
         now = self._last + 1
         last = now % PHRASE == PHRASE - 1
         fill = fill and hits >= self.settings.fill_hits
-        fill = fill and not (self._answers_varied and self._varied)  # rule 6
+        fill = fill and now != self._into_varied  # rule 6
         if not fill or not last or self._early_done:
             self._early_done = self._early_done or last
             return self._step(now, None, None, early=True)
@@ -248,7 +250,6 @@ class Map:
     def _read(self, reading: Reading) -> None:
         held = reading.decision.groove is not None
         feel = reading.feel
-        self._varied = feel is not None and feel.varied
         if feel is not None:
             if self.home is None:
                 self.home = feel

@@ -22,6 +22,10 @@
 > **Amendment (2026-12-02, #320).** Playing around the groove is a move, `varied`, that
 > a variant may name; while it is held, the early reading counts no fill when the set
 > has a variant for it. See the amendment "Playing around the groove".
+>
+> **Amendment (2026-12-02, #322).** `varied` is read against the home bar, which is not
+> replaced while the map runs, and the early reading counts no fill only in the bar
+> going into the variant for `varied`. See the amendment "Varied against the home bar".
 
 ## Context
 
@@ -308,3 +312,26 @@ and the state replies gain one part; `ensemble` is unchanged.
 - **What was read.** A varied feel ends with `, varied` in the log line (`feel other,
   hats few, weight 100, varied`); the state replies `feel` and `held` gain a fifth
   argument, `<varied 0|1>` (`-` before a bar is read), and `moves` may name `varied`.
+
+### Amendment: varied against the home bar (#322)
+
+Two takes with a variant for `varied` showed what the move means to the musician: the
+band answers when the playing leaves the bar of the home groove, by playing around it
+or by settling on another clear pattern, and returning to the home bar brings the band
+back. With a base bar that followed what was played last, a pattern of 8th-note hats
+became the base bar after eight bars, and the band left the variant while the musician
+was still on it. With the base bar fixed, `varied` is held for most of a take, and no
+fill while it was held kept the band on one level. This replaces the bullets "The base
+bar" and "No fill while varied" of the amendment above; the rest stands.
+
+- **The base bar is home's.** After the map starts (clock Start, a set chosen, a role
+  or setting changed), the base bar is found once, by the same rule (`base_bar`). The
+  first one found is the home bar, kept until the map starts again.
+- **Another skeleton has no base bar.** The `time` and `four_on_floor` held when the
+  home bar was found are home's. While the ones held differ from them, there is no base
+  bar and no bar is varied; when they are home's again, the base bar is the home bar at
+  once (it is not found anew).
+- **Fills.** `Map.early` counts no fill only in a bar at whose bar line the map returned
+  the start of a change to a variant whose move is `varied`; that start is the one
+  sent. In every other bar fills count as before #320, also while the band is at that
+  variant and `varied` is held. A set without such a variant reads fills as before.
