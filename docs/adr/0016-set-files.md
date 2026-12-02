@@ -2,7 +2,7 @@
 
 - Status: Proposed
 - Date: 2026-11-29
-- Related: RFC 0007, ADR 0008, ADR 0009, ADR 0014, #294, #297, #304, #308, #310, #312, #320, #322, #324
+- Related: RFC 0007, ADR 0008, ADR 0009, ADR 0014, #294, #297, #304, #308, #310, #312, #320, #322, #324, #326
 
 > **Amendment (2026-11-30, #308).** A set names the pad roles of its drum rack
 > (`roles`, optional), because each Live set has its own rack; `play-set` reads the
@@ -31,6 +31,11 @@
 > with (`settings`, optional), and choosing the set applies them; `shift-ms` is not one
 > of them. Format 1 is amended in place, as for `roles`. See "Format 1" and the
 > amendment "The settings of a set".
+>
+> **Amendment (2026-12-02, #326).** A set names the `time` (and four on the floor) of
+> its home (`home`, optional); the map then takes them from the file instead of from
+> the first feel the drums hold. Format 1 is amended in place, as for `roles`. See
+> "Format 1" and the amendment "The time of home".
 
 ## Context
 
@@ -127,6 +132,13 @@ reaches Live.
   key (`shift-ms` too), or a value the control of that name would refuse (alone, or
   together with the others, as `setmap.Settings` checks, for example `gate-bars` above
   `meter-bars`), is an error that names the key and the value and lists the keys.
+- `home` (optional, #326): an object with `time` (required: `normal`, `half` or
+  `double`; not `other`) and `four-on-the-floor` (optional, `true` or `false`, `false`
+  when left out), for example `{"time": "normal"}`. Another key, another `time`, or a
+  `four-on-the-floor` that is not `true` or `false` is an error that names the field and
+  the value. A variant whose move can never happen from that home (`half-time` with
+  `time` `half`, `double-time` with `double`, `four-on-the-floor` with
+  `four-on-the-floor` `true`) is an error that names the variant and says why.
 - `starts`: for every variant (by name), a note number (0 to 127) for every level, and
   for the break when there is one. No note number appears twice, so each note starts
   one scene.
@@ -139,8 +151,9 @@ reaches Live.
   `read_set`, `SetFile`, `Variant`, `Cell` (a level, or the break, in a variant, and
   its note).
 - `python -m mpc_iml.sets check <file>…` prints one line for each file or its error,
-  and exits 1 when a file has errors. The line gives the roles of a set that names
-  them (`roles kick 1, snare 3, hat 7`), and after them the settings of a set that
+  and exits 1 when a file has errors. The line gives the home of a set that names it
+  (`home normal`, `home half, four on the floor`, #326), then the roles of a set that
+  names them (`roles kick 1, snare 3, hat 7`), and after them the settings of a set that
   names them, in the words of the controls (`settings down sparse, sparse-hits 5`).
 - The state of the map, which reads the drums bar by bar and says which cell to start,
   is a module of its own without I/O (#297 PR 2). Sending the starts is step 3 of
@@ -373,3 +386,42 @@ from the set file and the recording alone.
 - **What is shown.** When a set with `settings` is chosen, `play-set` logs one line that
   names them (`play-set: set 'harbour-lights' plays with settings down sparse,
   sparse-hits 5`). The state replies of the settings give the values as before.
+
+### Amendment: the time of home (#326)
+
+The map took the feel of the first reading with a feel as home. That is right when the
+musician begins with the home groove, and wrong when they do not: in a take that began
+with one bar of the home groove and went straight to half-time, the first feel held was
+half-time, so half-time was home for the whole take. The move `half-time` never
+happened, its variant could not be reached, the return to the real home groove read as
+nothing, and the home bar of `varied` (#322) was found among the half-time bars. Nothing
+corrected it while the clock ran.
+
+The material of a set is written for one home: its home scenes are in normal time, or
+half-time, and the set knows which. So, as for the settings (#324), the set file says
+so, and the map does not guess it from the first bars.
+
+- **The field.** `home` (see "Format 1"). `format_version` stays 1; a file without the
+  field reads and plays as before. A file with an error in it is skipped by `play-set`
+  and counted, as for any other error.
+- **What is in the file, and what is still read from the drums.** Only the skeleton of
+  home: its `time` and whether it is four on the floor, the parts that tell moves to
+  variants apart and that the scenes of the set are written in. Home's `hats` and
+  `weight` are still those of the first reading with a feel: they depend on how the
+  musician plays that day (the hats they choose, how hard they hit) more than on the
+  set, and the moves read from them compare the drums with themselves.
+- **Home in the map.** With `home` in the file, home's `time` and `four_on_floor` are
+  the file's from the clock start on (`setmap`, rule 1). So the first feel that is held
+  can already be a move; its variant is reached by the rules as they are, and the home
+  groove after it leads back to home. Drums that begin with the home groove send the
+  same starts as without the field.
+- **The home bar.** With `home` in the file, the home bar of `varied` is looked for
+  only among bars read while the held `time` and `four_on_floor` are the file's; until
+  it is found there is no base bar. It is still found once and kept until the map
+  begins again.
+- **What is shown.** `sets check` names the home of a set that names it, before the
+  roles. When a set with `home` is chosen, `play-set` logs one line that names it
+  (`play-set: set 'harbour-lights' plays from home normal`), next to the line of its
+  settings.
+- **Not here.** A control that names home again while the clock runs; a varied variant
+  for a variant other than home; a built-in set with the field.

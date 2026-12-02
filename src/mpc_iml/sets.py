@@ -29,6 +29,15 @@ value the control of that name would refuse (alone, or together with the others,
 belongs to the machine, not to the set. Choosing the set in `play-set` gives each of
 them the file's value, or its default when the file does not name it.
 
+The optional `home` says what home is played in (#326): an object with `time`
+(required: `normal`, `half` or `double`; `HOME_TIMES`) and `four-on-the-floor`
+(optional, `true` or `false`, `false` when it is not there), for example
+`"home": {"time": "normal"}`. Then the map takes home's `time` and `four_on_floor` from
+the file instead of from the first feel the drums hold (`setmap`, rule 1). A variant
+whose move can never happen from that home (`half-time` from `half`, `double-time`
+from `double`, `four-on-the-floor` from a home with four on the floor) is an error of
+the file. Without `home` the map reads it from the drums as before.
+
 Nothing here sends anything or reads the drums; `ensemble` does not import it.
 
     python -m mpc_iml.sets check <file>…
@@ -50,6 +59,7 @@ from mpc_iml.grooves.feel import MOVES
 __all__ = [
     "CHANNEL",
     "FILL_MORE",
+    "HOME_TIMES",
     "LEVELS",
     "NOTES",
     "ROLE_PADS",
@@ -61,6 +71,7 @@ __all__ = [
     "Cell",
     "SetFile",
     "Variant",
+    "home_text",
     "line",
     "main",
     "parse_set",
@@ -82,6 +93,11 @@ NOTES = (0, 127)
 ROLE_PADS = (1, 14)
 """The pads a set's `roles` may name; pads 15 and 16 are never read as drums."""
 _ROLES = ("kick", "snare", "hat")
+HOME_TIMES = ("normal", "half", "double")
+"""The `time` a set's `home` may name; not `other` (#326)."""
+_HOME = ("time", "four-on-the-floor")
+_NEVER = {"half-time": "half", "double-time": "double"}
+"""The moves that can never happen from a home of that `time`."""
 
 SETTINGS = {
     "down": "down",
@@ -101,7 +117,7 @@ SET_SETTINGS = (*SETTINGS, "fill-more")
 """The controls of `play-set` a set's `settings` may name; not `shift-ms` (#324)."""
 
 _TOP: tuple[str, ...] = ("format", "format_version", "name", "title", "description", "tempo")
-_TOP += ("channel", "levels", "break", "variants", "starts", "roles", "settings")
+_TOP += ("channel", "levels", "break", "variants", "starts", "roles", "settings", "home")
 _REQUIRED: tuple[str, ...] = ("format", "format_version", "name", "title", "tempo", "levels")
 _REQUIRED += ("variants", "starts")
 _VARIANT = ("name", "title", "move")
@@ -152,6 +168,11 @@ class SetFile:
     """The file's `settings`, by control name in the order of `SET_SETTINGS`."""
     named_settings: bool = False
     """Whether the file names `settings`."""
+    home_time: str | None = None
+    """The `time` of the file's `home` (`HOME_TIMES`), or `None` when the file does
+    not name `home` (#326)."""
+    home_four_on_floor: bool = False
+    """The `four-on-the-floor` of the file's `home`."""
 
     @property
     def home(self) -> Variant:
@@ -336,6 +357,41 @@ def _roles(value: Any, origin: str) -> tuple[str, ...]:
     return tuple(roles)
 
 
+def _home(value: Any, origin: str) -> tuple[str, bool]:
+    if not isinstance(value, dict):
+        raise _fail(
+            origin, f"home must be an object with time and four-on-the-floor, got {value!r}"
+        )
+    for key in value:
+        if key not in _HOME:
+            raise _fail(origin, f"home: unknown field {key!r}; fields: {', '.join(_HOME)}")
+    if "time" not in value:
+        raise _fail(origin, f"home.time is required: one of {', '.join(HOME_TIMES)}")
+    time = value["time"]
+    if not isinstance(time, str) or time not in HOME_TIMES:
+        raise _fail(origin, f"home.time: {time!r} is not a time; times: {', '.join(HOME_TIMES)}")
+    floor = value.get("four-on-the-floor", False)
+    if not isinstance(floor, bool):
+        raise _fail(origin, f"home.four-on-the-floor must be true or false, got {floor!r}")
+    return time, floor
+
+
+def _never(variants: Sequence[Variant], origin: str, time: str, floor: bool) -> None:
+    """Fail on the first variant whose move can never happen from home (#326)."""
+    for i, v in enumerate(variants):
+        if v.move in _NEVER and _NEVER[v.move] == time:
+            why = f"home's time is {time}"
+        elif v.move == "four-on-the-floor" and floor:
+            why = "home is four on the floor"
+        else:
+            continue
+        raise _fail(
+            origin,
+            f"variants[{i}]: {v.name!r} can never be reached: its move {v.move!r}"
+            f" can never happen when {why}",
+        )
+
+
 def _refused(origin: str, key: str, value: Any, why: str) -> ContentError:
     return _fail(
         origin,
@@ -422,6 +478,11 @@ def parse_set(data: Any, origin: str = "set") -> SetFile:
     roles = _roles(data["roles"], origin) if named else DEFAULT_ROLES
     named_settings = "settings" in data
     settings = _settings(data["settings"], origin) if named_settings else {}
+    home_time: str | None = None
+    home_floor = False
+    if "home" in data:
+        home_time, home_floor = _home(data["home"], origin)
+        _never(variants, origin, home_time, home_floor)
     return SetFile(
         name,
         title,
@@ -437,6 +498,8 @@ def parse_set(data: Any, origin: str = "set") -> SetFile:
         named,
         settings,
         named_settings,
+        home_time,
+        home_floor,
     )
 
 
@@ -470,17 +533,27 @@ def settings_text(settings: Mapping[str, int | str]) -> str:
     return ", ".join(f"{key} {value}" for key, value in settings.items()) or "-"
 
 
+def home_text(found: SetFile) -> str | None:
+    """The file's `home`, for example `normal` or `half, four on the floor`; `None`
+    when the file does not name it."""
+    if found.home_time is None:
+        return None
+    return found.home_time + (", four on the floor" if found.home_four_on_floor else "")
+
+
 def line(found: SetFile) -> str:
     """One line about a set: its name, levels, break and variants with their moves, and
-    its roles and settings when the file names them."""
+    its home, roles and settings when the file names them."""
     levels = " < ".join(found.levels)
     variants = ", ".join(f"{v.name} ({v.move or 'home'})" for v in found.variants)
     brk = f"; break {found.break_}" if found.break_ is not None else ""
+    home = home_text(found)
+    home = f"; home {home}" if home is not None else ""
     roles = f"; roles {role_text(found.roles)}" if found.named_roles else ""
     settings = f"; settings {settings_text(found.settings)}" if found.named_settings else ""
     return (
         f"set {found.name!r}: levels {levels}{brk}; variants {variants};"
-        f" channel {found.channel}, {found.tempo:g} BPM{roles}{settings}"
+        f" channel {found.channel}, {found.tempo:g} BPM{home}{roles}{settings}"
     )
 
 
