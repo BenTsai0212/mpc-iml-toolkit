@@ -342,3 +342,19 @@ def test_line_and_check_print_the_roles_of_a_set_that_names_them(
     path.write_text(json.dumps(named), encoding="utf-8")
     assert main(["check", str(path)]) == 0
     assert capsys.readouterr().out.rstrip().endswith("roles kick 1 5, snare 3, hat 7")
+
+
+def test_varied_is_a_move_a_variant_may_name() -> None:
+    """#320: playing around the groove."""
+    variants = [{"name": "home"}, {"name": "around", "move": "varied"}]
+    found = parse_set(
+        changed(
+            variants=variants,
+            starts={
+                "home": SET["starts"]["home"],
+                "around": {"intro": 50, "verse": 51, "chorus": 52, "breakdown": 53},
+            },
+        )
+    )
+    assert found.variant("around").move == "varied"
+    refused(changed(variants=[{"name": "home"}, {"name": "x", "move": "swing"}]), "varied")

@@ -15,7 +15,8 @@ import pytest
 
 from mpc_iml.clock import TICKS_PER_BEAT, ClockAccess, MidiClock, Scheduler
 from mpc_iml.events import MidiEvent
-from mpc_iml.grooves.feel import Feel
+from mpc_iml.grooves import Pattern
+from mpc_iml.grooves.feel import Feel, feel
 from mpc_iml.playset import (
     NEEDS_CLOCK,
     OTHER_BARS,
@@ -24,6 +25,7 @@ from mpc_iml.playset import (
     HeldParts,
     HeldTime,
     PlaySet,
+    base_bar,
     held_feel,
     held_part,
     hold,
@@ -511,7 +513,7 @@ def test_the_role_control_makes_the_map_new(folder: Path) -> None:
     assert rig.state()["read"] != ["-"]
     rig.play.controls()["role"]([16, "hat"])
     state = rig.state()
-    assert state["read"] == ["-"] and state["held"] == ["-", "-", "-", "-"]
+    assert state["read"] == ["-"] and state["held"] == ["-", "-", "-", "-", "-"]
     assert state["roles"][15] == "hat"
 
 
@@ -520,8 +522,8 @@ def test_the_state_and_the_log_say_what_was_read(folder: Path) -> None:
     state = rig.state()
     assert (state["read"], state["feel"], state["held"], state["moves"]) == (
         ["-"],
-        ["-", "-", "-", "-"],
-        ["-", "-", "-", "-"],
+        ["-", "-", "-", "-", "-"],
+        ["-", "-", "-", "-", "-"],
         ["-"],
     )
     rig.start()
@@ -529,8 +531,8 @@ def test_the_state_and_the_log_say_what_was_read(folder: Path) -> None:
     rig.until(2 * BAR + 1)
     state = rig.state()
     assert state["read"] == ["K x.......x.......", "S ....x.......x...", "H x.x.x.x.x.x.x.x."]
-    assert state["feel"] == ["normal", 0, "8ths", 100]
-    assert state["held"] == ["normal", 0, "8ths", 100]
+    assert state["feel"] == ["normal", 0, "8ths", 100, 0]
+    assert state["held"] == ["normal", 0, "8ths", 100, 0]
     assert state["moves"] == ["-"]
     assert rig.log[-1] == (
         "play-set: bar 1: home/verse; meter 1; read K x.......x....... S ....x.......x..."
@@ -541,8 +543,8 @@ def test_the_state_and_the_log_say_what_was_read(folder: Path) -> None:
         rig.bar(bar, {**HALF, KICK: (0, 4, 8, 12)})
     rig.until(4 * BAR + 1)
     state = rig.state()
-    assert state["feel"] == ["half", 1, "8ths", 100]
-    assert state["held"] == ["half", 1, "8ths", 100]
+    assert state["feel"] == ["half", 1, "8ths", 100, 0]
+    assert state["held"] == ["half", 1, "8ths", 100, 0]
     assert state["moves"] == ["half-time", "four-on-the-floor"]
     assert rig.log[-1].endswith(
         "; feel half, four on the floor, hats 8ths, weight 100;"
@@ -588,7 +590,7 @@ def test_bars_whose_feel_differs_from_bar_to_bar_send_nothing(folder: Path) -> N
         rig.bar(bar, notes if bar % 2 else {**notes, SNARE: (4, 12)})
     rig.until(14 * BAR)
     assert rig.sent == []
-    assert rig.state()["held"] == ["normal", 0, "8ths", 100]
+    assert rig.state()["held"] == ["normal", 0, "8ths", 100, 0]
 
 
 # Where the hits fall, the shift, the feel held by part and fill-more (#310)
@@ -720,7 +722,7 @@ def test_half_time_held_while_the_hats_change_sends_the_neighbours_start(folder:
         rig.bar(bar, HALF if bar % 2 else HALF_16THS)
     rig.until(8 * BAR)
     assert rig.on() == [(7 * BAR + STEP, 16, 38, 100)]
-    assert rig.state()["held"] == ["half", 0, "8ths", 100]
+    assert rig.state()["held"] == ["half", 0, "8ths", 100, 0]
 
 
 THREE_SNARES = {**HOME, SNARE: (4, 9, 10, 11, 12)}
@@ -838,3 +840,172 @@ def test_in_the_variant_only_a_time_that_is_told_or_four_bars_of_other_leave_it(
     rig = Rig(folder, settings={"fill-more": 8})
     play(rig, IN_SLOW + then)
     assert rig.on() == [TO_SLOW, *sent]
+
+
+# Playing around the groove (#320)
+
+TAKE = """
+12 K x.....x...x..... S ....x.......x... H ..x.....x.....x.
+13 K x.....x...x..... S ....x.......x..x H ..x.....x.....x.
+14 K x.....x...x..... S ....x.......x... H ..x.....x.....x.
+15 K x....x.x..x....x S .............xx. H ..x...x..x......
+16 K xx....x....x.... S ....x........x.. H ...x.....x.....x
+17 K .x.....x...x.... S .....x.......x.. H ...x.....x.....x
+18 K .x..x..x..x.x..x S ................ H ...x..x..x....x.
+19 K x...x.........xx S .......x..x..x.. H ..x.....x..x....
+20 K x.....x...x..... S ....x.......x... H ...x....x.....x.
+21 K x.x...x......... S .......x..x...x. H ....x....x..x..x
+22 K x.x............. S ......x..x..xx.x H ....x..x..x...x.
+23 K x...x..x..x...xx S ............xx.. H ..x...x..x......
+24 K x.....x...x..... S ....x.......x... H ..x.....x.....x.
+25 K x.....x....x.... S ....x........x.. H ..x.....x.....x.
+26 K x......x...x.... S x....x.......x.. H ...x.....x.....x
+27 K .x....x...x..... S ....x.......x... H ..x.....x.....x.
+"""
+"""Bars 12 to 27 of the take in #320, as the engine read them."""
+
+
+def take_bars() -> dict[int, dict[int, tuple[int, ...]]]:
+    bars: dict[int, dict[int, tuple[int, ...]]] = {}
+    for line in TAKE.strip().splitlines():
+        bar, _, kick, _, snare, _, hat = line.split()
+        bars[int(bar)] = {
+            note: tuple(s for s, c in enumerate(row) if c == "x")
+            for note, row in ((KICK, kick), (SNARE, snare), (HAT, hat))
+        }
+    return bars
+
+
+TAKE_BARS = take_bars()
+BASE = TAKE_BARS[12]
+WITH_TAKE = [BASE] * 12 + [TAKE_BARS[bar] for bar in range(12, 28)]
+"""The base bar (bar 12) from bar 0, then bars 12 to 27."""
+
+AROUND_SET: dict[str, Any] = {
+    **SET,
+    "variants": [{"name": "home"}, {"name": "around", "move": "varied"}],
+    "starts": {"home": {"verse": 36, "chorus": 37}, "around": {"verse": 48, "chorus": 49}},
+}
+
+
+def read_feels(rig: Rig, bars: list[dict[int, tuple[int, ...]]]) -> list[tuple[bool, bool]]:
+    """Play `bars` from bar 0; after the bar line of each, whether that bar was varied
+    and whether `varied` is held."""
+    rig.start()
+    out: list[tuple[bool, bool]] = []
+    for bar, notes in enumerate(bars):
+        rig.bar(bar, notes)
+        rig.until((bar + 1) * BAR + 1)
+        state = rig.state()
+        out.append((state["feel"][4] == 1, state["held"][4] == 1))
+    return out
+
+
+def test_the_bars_of_the_take_that_are_varied(folder: Path) -> None:
+    write_set(folder, AROUND_SET)
+    rig = Rig(folder, choose="test-set")
+    found = read_feels(rig, WITH_TAKE)
+    assert [bar for bar, (varied, _) in enumerate(found) if varied] == [15, 18, 19, 21, 22, 23]
+    assert [bar for bar, (_, held) in enumerate(found) if held] == list(range(19, 25))
+    assert rig.state()["held"] == ["normal", 0, "few", 100, 0]
+
+
+def test_the_log_and_the_state_say_varied(folder: Path) -> None:
+    write_set(folder, AROUND_SET)
+    rig = Rig(folder)
+    read_feels(rig, WITH_TAKE[:21])
+    state = rig.state()
+    assert state["feel"] == ["normal", 0, "few", 100, 0]
+    assert state["held"] == ["normal", 0, "few", 100, 1]
+    assert state["moves"] == ["varied"]
+    lines = {int(line.split()[2].rstrip(":")): line for line in rig.log if ": bar " in line}
+    assert lines[18].endswith(
+        "; feel other, hats 8ths, weight 100, varied;"
+        " held normal, hats 16ths, weight 100; moves hats-16ths"
+    )
+    assert lines[19].endswith(
+        "; feel other, hats few, weight 100, varied;"
+        " held normal, hats 16ths, weight 100, varied; moves hats-16ths varied"
+    )
+    assert lines[20].endswith(
+        "; feel normal, hats few, weight 100; held normal, hats few, weight 100, varied;"
+        " moves varied"
+    )
+
+
+def test_the_take_goes_to_the_variant_and_home_at_the_ends_of_phrases(folder: Path) -> None:
+    """The variant's start in bar 23 (no fill read there), home's in bar 27."""
+    write_set(folder, AROUND_SET)
+    rig = Rig(folder)
+    play(rig, WITH_TAKE)
+    sent = [(tick // BAR, tick % BAR // STEP, note) for tick, _, note, _ in rig.on()]
+    assert [s for s in sent if s[0] >= 20] == [(23, 1, 48), (27, 1, 36)]
+    assert rig.state()["at"][0] == "home"
+
+
+def test_a_single_varied_bar_at_the_end_of_a_phrase_sends_no_start_for_the_variant(
+    folder: Path,
+) -> None:
+    write_set(folder, AROUND_SET)
+    rig = Rig(folder)
+    play(rig, WITH_TAKE[:18])
+    assert all(note not in (48, 49) for _, _, note, _ in rig.on())
+    assert rig.state()["held"][4] == 0
+
+
+def test_a_bar_that_thins_out_or_moves_to_half_time_is_not_varied(folder: Path) -> None:
+    thin = {KICK: (0, 6), SNARE: (4, 12), HAT: (5,)}
+    half = {KICK: (0, 10), SNARE: (8,), HAT: (2, 5, 8, 11, 14)}
+    rig = Rig(folder)
+    found = read_feels(rig, [BASE] * 4 + [thin, BASE, half, half])
+    assert found[4] == found[6] == found[7] == (False, False)
+    assert rig.state()["held"][0] == "half" and rig.state()["moves"] == ["half-time"]
+
+
+@pytest.mark.parametrize(
+    ("data", "expected"),
+    [
+        (
+            SET,
+            [(744, 37), (1128, 36), (1512, 37), (2214, 39), (2664, 38), (2982, 36), (4200, 37)],
+        ),
+        (FLOOR_SET, [(744, 37), (1128, 36), (1512, 37), (2664, 36), (3750, 40), (4134, 36)]),
+    ],
+)
+def test_a_set_without_a_variant_for_varied_plays_as_before(
+    folder: Path, data: dict[str, Any], expected: list[tuple[int, int]]
+) -> None:
+    """Fills, varied bars and moves; the starts as `play-set` sent them before #320."""
+    write_set(folder, data)
+    rig = Rig(folder)
+    bars = (
+        [HOME] * 4
+        + [TAKE_BARS[bar] for bar in range(12, 28)]
+        + [HALF] * 6
+        + [HOME] * 7
+        + [FILL]
+        + [FLOOR] * 6
+        + [HOME] * 3
+        + [FILL]
+        + [HOME] * 4
+    )
+    play(rig, bars)
+    assert [(tick, note) for tick, _, note, _ in rig.on()] == expected
+
+
+def test_the_base_bar_is_the_one_most_others_match() -> None:
+    def bar(kick: tuple[int, ...], snare: tuple[int, ...] = (4, 12)) -> tuple[Pattern, Feel]:
+        p = Pattern(frozenset(kick), frozenset(snare), frozenset({2, 8, 14}))
+        return p, feel(p)
+
+    a, late, b, half = bar((0, 6, 10)), bar((1, 7, 11)), bar((0, 2, 9)), bar((0, 10), (8,))
+    assert base_bar([a], "normal", False) is None
+    assert base_bar([a, b], "normal", False) is None
+    assert base_bar([a, late], "normal", False) == late[0]
+    assert base_bar([a, late, b, b], "normal", False) == b[0]
+    assert base_bar([a, b, a, b, late], "normal", False) == late[0]
+    assert base_bar([half, half, a], "normal", False) is None
+    assert base_bar([half, half, a], "half", False) == half[0]
+    assert base_bar([a, a] + [b] * 7, "normal", False) == b[0]
+    assert base_bar([a, a] + [half] * 6, "normal", False) == a[0]
+    assert base_bar([a, a] + [half] * 7, "normal", False) is None
