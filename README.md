@@ -421,6 +421,15 @@ ends sounding notes, and the pattern starts again on the next bar after Play or
 Continue. If the notes sound late, `--clock-lead-ms 10` sends scheduled notes 10 ms
 early (or use Live's MIDI Clock Sync Delay).
 
+With `--clock`, a preset without a MIDI output of its own (`play-set`, or `demo` for
+the test pattern) sends its notes on the engine's own output, `mpc-iml` (or the port
+`--midi-port` names). The engine opens that output when it starts, before it waits
+for the clock, and logs `scheduled notes on 'mpc-iml'`: the port is there from the
+start, so choose it and map it in the DAW before you press Play. (A MIDI port that
+appears while the DAW plays can stall the DAW's MIDI clock, #318.) A preset with a
+MIDI output sends its notes on that output instead, and loading a preset follows the
+same rule. Without `--clock` the port opens on the first note.
+
 ## Play the pressure preset
 
 The built-in preset `pressure` (`src/mpc_iml/pressure.py`, scenario 1 of

@@ -262,7 +262,8 @@ class Engine:
     virtual input, or the first input port whose name contains `clock_port`;
     `clock_backend` makes its backend (tests pass a fake). Scheduled notes go out
     `clock_lead_ms` early, on the preset's first MIDI output, or on a port of their
-    own (`mpc-iml`, or `midi_port`) when the preset has none.
+    own (`mpc-iml`, or `midi_port`) when the preset has none; with `clock`,
+    `start()` opens that port, before the DAW plays (#318).
     """
 
     def __init__(
@@ -326,6 +327,7 @@ class Engine:
         )
         self._note_port: MidiCcSender | None = None
         self._note_failed = False
+        self._started = False
         self._note_lock = threading.Lock()
         self._beats_per_bar = beats_per_bar
         self._clock_port = clock_port
@@ -393,9 +395,12 @@ class Engine:
         return int(self._server.server_address[1])
 
     def start(self) -> None:
-        """Create the data folder, open the clock input, bind the control port and
-        start reading input. Raises when the clock input cannot be opened."""
+        """Create the data folder, open the port for notes (with a clock input and a
+        preset without a MIDI output, #318), open the clock input, bind the control
+        port and start reading input. Raises when the clock input cannot be opened."""
         self.data_dir.mkdir(parents=True, exist_ok=True)
+        self._started = True
+        self._open_note_port()
         if self._clock is not None:
             clock_input = ClockInput(self._on_clock_message, self._clock_port, self._clock_backend)
             clock_input.open()
@@ -663,6 +668,8 @@ class Engine:
             self._preset = preset
             self._examples = preset.example_set()
             self._loop = self._build_loop(preset, self._examples)
+            if self._started:
+                self._open_note_port()
             self._attach_clock(preset)
             self._attach_data_folder(preset)
             self._timeline = []
@@ -1211,23 +1218,43 @@ class Engine:
             self._log("MIDI clock lost: no tick for 0.5 s; waiting for the DAW")
         self._send_clock(state)
 
+    def _open_note_port(self) -> None:
+        """With a clock input, open the engine's own port for notes now when the preset
+        has no MIDI output, so that no port appears while the DAW plays (#318)."""
+        if self._clock is None:
+            return
+        with self._note_lock:
+            if not self._midi and self._note_port is None:
+                self._note_port = self._new_note_port()
+
+    def _new_note_port(self) -> MidiCcSender | None:
+        """Open the engine's own port for notes (`mpc-iml`, or `midi_port`), or log
+        once that it cannot be opened; call with `_note_lock` held."""
+        if self._note_failed:
+            return None
+        sender = MidiCcSender(MidiCcOutput((0,)), self._midi_port, self._midi_backend)
+        try:
+            sender.open()
+        except Exception as error:
+            self._note_failed = True
+            self._log(f"MIDI output for scheduled notes not opened: {error}")
+            return None
+        self._log(f"scheduled notes on {sender.port_name!r}")
+        return sender
+
     def _send_note(self, message: bytes) -> None:
         """Send a scheduled message, or one a preset sends at once, on the preset's
-        first MIDI output, or on a port of the engine's own, opened on the first
-        message (on the clock thread, the input thread or a preset's thread)."""
+        first MIDI output, or on the engine's own port (on the clock thread, the input
+        thread or a preset's thread). With a clock input that port is opened at start
+        and on preset load (#318); without one, on the first message."""
         with self._note_lock:
             sender = self._midi[0] if self._midi else self._note_port
             if sender is None:
-                if self._note_failed:
+                if self._clock is not None:
                     return
-                sender = MidiCcSender(MidiCcOutput((0,)), self._midi_port, self._midi_backend)
-                try:
-                    sender.open()
-                except Exception as error:
-                    self._note_failed = True
-                    self._log(f"MIDI output for scheduled notes not opened: {error}")
+                sender = self._new_note_port()
+                if sender is None:
                     return
-                self._log(f"scheduled notes on {sender.port_name!r}")
                 self._note_port = sender
         sender.send_message(message)
 

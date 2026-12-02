@@ -6,6 +6,7 @@ messages as the DAW would, and replays carry clock bytes as raw MIDI events.
 """
 
 import dataclasses
+import json
 import threading
 from collections.abc import Callable, Mapping
 from typing import Any
@@ -18,7 +19,7 @@ from mpc_iml.clock import TEST_NOTES, TICKS_PER_BEAT, BarStart, ClockAccess, Gri
 from mpc_iml.demo import PRESET as DEMO
 from mpc_iml.engine import Engine, build_parser
 from mpc_iml.events import Event, MidiEvent, RawMidiEvent
-from mpc_iml.presets import Preset
+from mpc_iml.presets import Preset, available_presets
 from mpc_iml.pressure import PRESET as PRESSURE
 from mpc_iml.sources import CLOCK_PORT_NAME, PortNotFoundError
 
@@ -261,6 +262,7 @@ class FakeMidiOut:
     def __init__(self) -> None:
         self.opened: str | None = None
         self.sent: list[bytes] = []
+        self.closed = False
         FakeMidiOut.made.append(self)
 
     def port_names(self) -> list[str]:
@@ -276,7 +278,7 @@ class FakeMidiOut:
         self.sent.append(message)
 
     def close(self) -> None:
-        pass
+        self.closed = True
 
 
 def notes(port: FakeMidiOut) -> list[bytes]:
@@ -307,12 +309,13 @@ def test_clock_test_plays_beats_from_the_next_bar_on_its_own_port(start: Any) ->
     clock.send(START)
     for _ in range(10):
         clock.send(TICK)
-    assert FakeMidiOut.made == []
+    (port,) = FakeMidiOut.made
+    assert port.sent == []
     front.ask("/mpciml/clock/test", 1)
     bar = 4 * TICKS_PER_BEAT
     for _ in range(10, bar + 3 * TICKS_PER_BEAT + 7):
         clock.send(TICK)
-    (port,) = FakeMidiOut.made
+    assert FakeMidiOut.made == [port]
     accent, other = TEST_NOTES
     assert port.opened == "mpc-iml"
     assert notes(port) == [
@@ -376,6 +379,111 @@ def test_notes_sent_at_once_end_on_stop_and_on_preset_load(start: Any) -> None:
         clock.send(TICK)
     assert bytes([0x91, 35, 90]) not in port.sent
     assert notes(port)[-1] == bytes([0x90, TEST_NOTES[0], 100])
+
+
+# The engine's own port for notes is opened at start (#318)
+
+PLAY_SET = available_presets()["play-set"]
+SET = {
+    "format": "mpc-iml-set",
+    "format_version": 1,
+    "name": "test-set",
+    "title": "Test set",
+    "tempo": 120,
+    "channel": 16,
+    "levels": ["verse", "chorus"],
+    "variants": [{"name": "home"}],
+    "starts": {"home": {"verse": 36, "chorus": 37}},
+}
+
+
+class BrokenMidiOut(FakeMidiOut):
+    """A `MidiOutputBackend` whose virtual port cannot be opened."""
+
+    def open_virtual(self, name: str) -> None:
+        raise OSError("no virtual ports here")
+
+
+def play_set(start: Any, tmp_path: Any, **kwargs: Any) -> Front:
+    sets = tmp_path / "data" / "sets"
+    sets.mkdir(parents=True)
+    (sets / "test-set.json").write_text(json.dumps(SET), encoding="utf-8")
+    front = clocked(start, preset="play-set", presets=lambda: {"play-set": PLAY_SET}, **kwargs)
+    front.ask("/mpciml/preset/play-set/set", "test-set")
+    return front
+
+
+def test_play_set_port_is_open_before_the_clock_and_notes_open_nothing(
+    start: Any, tmp_path: Any
+) -> None:
+    FakeMidiOut.made = []
+    lines: list[str] = []
+    front = play_set(start, tmp_path, midi_backend=FakeMidiOut, log=lines.append)
+    (port,) = FakeMidiOut.made
+    assert (port.opened, port.sent) == ("mpc-iml", [])
+    assert lines.index("scheduled notes on 'mpc-iml'") < next(
+        i for i, line in enumerate(lines) if line.startswith("MIDI clock: waiting")
+    )
+    front.ask("/mpciml/preset/play-set/learn-start", "home", "chorus")
+    assert notes(port) == [bytes([0x9F, 37, 100]), bytes([0x8F, 37, 0])]
+    clock = daw()
+    clock.send(START)
+    clock.send(TICK)
+    front.ask("/mpciml/preset/play-set/resend")
+    for _ in range(TICKS_PER_BEAT):
+        clock.send(TICK)
+    assert notes(port)[2:] == [bytes([0x9F, 36, 100]), bytes([0x8F, 36, 0])]
+    assert FakeMidiOut.made == [port]
+    assert lines.count("scheduled notes on 'mpc-iml'") == 1
+
+
+def test_port_that_cannot_open_is_logged_once_and_the_engine_runs_on(
+    start: Any, tmp_path: Any
+) -> None:
+    FakeMidiOut.made = []
+    lines: list[str] = []
+    front = play_set(start, tmp_path, midi_backend=BrokenMidiOut, log=lines.append)
+    assert any(line.startswith("MIDI clock: waiting") for line in lines)
+    front.ask("/mpciml/preset/play-set/learn-start", "home", "chorus")
+    clock = daw()
+    clock.send(START)
+    clock.send(TICK)
+    replies = front.ask("/mpciml/preset/play-set/resend")
+    assert replies and all(address != "/mpciml/error" for address, _ in replies)
+    for _ in range(TICKS_PER_BEAT):
+        clock.send(TICK)
+    failed = [line for line in lines if line.startswith("MIDI output for scheduled notes")]
+    assert failed == ["MIDI output for scheduled notes not opened: no virtual ports here"]
+    (port,) = FakeMidiOut.made
+    assert port.sent == []
+
+
+def test_preset_with_its_own_midi_output_never_opens_the_engines_port(start: Any) -> None:
+    FakeMidiOut.made = []
+    scheduled: list[ClockAccess] = []
+    pressure = dataclasses.replace(PRESSURE, clock=scheduled.append)
+    presets = {"pressure": pressure, "demo": DEMO}
+    front = clocked(start, preset="pressure", presets=lambda: presets, midi_backend=FakeMidiOut)
+    (cc,) = FakeMidiOut.made
+    access = scheduled[-1]
+    access.send_now([bytes([0x91, 33, 90])])
+    assert FakeMidiOut.made == [cc] and notes(cc) == [bytes([0x91, 33, 90])]
+    front.ask("/mpciml/preset/load", "demo")
+    assert cc.closed
+    (own,) = FakeMidiOut.made[1:]
+    assert (own.opened, own.sent, own.closed) == ("mpc-iml", [], False)
+    front.ask("/mpciml/preset/load", "pressure")
+    assert own.closed
+    (cc2,) = FakeMidiOut.made[2:]
+    scheduled[-1].send_now([bytes([0x91, 34, 90])])
+    assert len(FakeMidiOut.made) == 3 and notes(cc2) == [bytes([0x91, 34, 90])]
+
+
+def test_without_clock_no_port_opens_at_start(start: Any, tmp_path: Any) -> None:
+    FakeMidiOut.made = []
+    start(preset="play-set", presets=lambda: {"play-set": PLAY_SET}, midi_backend=FakeMidiOut)
+    start(midi_backend=FakeMidiOut)
+    assert FakeMidiOut.made == []
 
 
 # ClockAccess.on_bar (#144)

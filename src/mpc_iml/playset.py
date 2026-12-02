@@ -70,6 +70,8 @@ its Note Off one 16th note later.
 **Mapping help.** While the clock is not running, `learn-start <variant> <level>` sends
 the start of that cell (a level or the break) once, its Note On and Note Off at once,
 so that the musician can map it in Live's MIDI map mode (as `learn-cc` in `ensemble`).
+The starts go out on the engine's own port (`mpc-iml`), which the engine opens when it
+starts with `--clock`, before Live plays (#318).
 
 Without `--clock` it logs `NEEDS_CLOCK` and sends nothing. `ensemble` does not import
 this module and plays as before.

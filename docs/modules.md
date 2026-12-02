@@ -20,7 +20,7 @@
 | `src/mpc_iml/demo.py` | 參考範例：`python -m mpc_iml.demo` |
 | `src/mpc_iml/new.py` | 練習 repo 範本：`python -m mpc_iml.new <資料夾>`，範本檔在 `project_template/` |
 | `src/mpc_iml/presets.py` | preset plugin 介面：entry point 群組 `mpc_iml.presets`，內建 `demo`、`pressure`、`ensemble`、`play-set`；暫定的 `Preset.state` 傳回 preset 的狀態回覆，ADR 0009；暫定的 `Preset.data_folder` 在載入 preset 時傳入 engine 的資料夾，#173、ADR 0010 |
-| `src/mpc_iml/engine.py` | OSC 控制的 engine：`python -m mpc_iml.engine <資料夾>`，協定見 ADR 0004，1.1 版的 MIDI learn 見 ADR 0005，1.2 版的 `/mpciml/layout` 與前端共用規格見 ADR 0006，1.3 版的 kit、module 與 pad 選擇見 ADR 0007，1.4 版的 MIDI clock 同步見 ADR 0008：`--clock` 開虛擬輸入 `mpc-iml clock`，預設關閉；1.5 版的 preset 狀態回覆 `/mpciml/preset/<name>/<reply>` 見 ADR 0009 |
+| `src/mpc_iml/engine.py` | OSC 控制的 engine：`python -m mpc_iml.engine <資料夾>`，協定見 ADR 0004，1.1 版的 MIDI learn 見 ADR 0005，1.2 版的 `/mpciml/layout` 與前端共用規格見 ADR 0006，1.3 版的 kit、module 與 pad 選擇見 ADR 0007，1.4 版的 MIDI clock 同步見 ADR 0008：`--clock` 開虛擬輸入 `mpc-iml clock`，預設關閉；有 `--clock` 且 preset 沒有自己的 MIDI 輸出時，engine 在啟動時（與載入這種 preset 時）開啟送音符的 port，不在第一個音符時開啟（#318）；1.5 版的 preset 狀態回覆 `/mpciml/preset/<name>/<reply>` 見 ADR 0009 |
 | `src/mpc_iml/takes.py` | engine 的 `--takes <資料夾>`（#314）：把每次執行留成 take，`take-<時間>.jsonl` 是 engine 讀到的 pad 事件與 clock 訊息（ADR 0002 錄音，與 `record --clock` 相同），`take-<時間>.log` 是執行中印到標準錯誤的每一行；有 clock 輸入時另寫 `take-<時間>.clock.jsonl`，每個 clock 訊息的 `t` 與傳送端的時間戳 `stamp`（#316）；不覆寫已有的檔案 |
 | `src/mpc_iml/launch.py` | 音樂家用的指令 `uv run mpc-iml`：啟動 engine 並開啟 `patches/mpc-iml.pd`，`--no-patch` 只啟動 engine |
 | `src/mpc_iml/midi_out.py` | MIDI CC 輸出與排程音符的 `send_message`，預設開虛擬 port `mpc-iml` |
