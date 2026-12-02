@@ -2,7 +2,7 @@
 
 - Status: Proposed
 - Date: 2026-11-29
-- Related: RFC 0007, ADR 0008, ADR 0009, ADR 0014, #294, #297, #304, #308, #310, #312
+- Related: RFC 0007, ADR 0008, ADR 0009, ADR 0014, #294, #297, #304, #308, #310, #312, #320
 
 > **Amendment (2026-11-30, #308).** A set names the pad roles of its drum rack
 > (`roles`, optional), because each Live set has its own rack; `play-set` reads the
@@ -18,6 +18,10 @@
 >
 > **Amendment (2026-12-01, #312).** A bar whose `time` is `other` says nothing about
 > the `time` that is held. See the amendment "A bar whose time cannot be read".
+>
+> **Amendment (2026-12-02, #320).** Playing around the groove is a move, `varied`, that
+> a variant may name; while it is held, the early reading counts no fill when the set
+> has a variant for it. See the amendment "Playing around the groove".
 
 ## Context
 
@@ -97,7 +101,9 @@ reaches Live.
   not go there yet (#297).
 - `variants`: 1 to 6, each with `name`, `title` (optional) and `move`. The first is
   home and has no `move`. Every other variant has a `move` from
-  `grooves.feel.MOVES`, and no move appears twice. Names are unique.
+  `grooves.feel.MOVES` (`half-time`, `double-time`, `four-on-the-floor`, `hats-16ths`,
+  `hats-8ths`, `lighter`, `heavier`, and `varied` since #320), and no move appears
+  twice. Names are unique.
 - `roles` (optional, #308): an object with any of `kick`, `snare` and `hat`, each a
   list of pad numbers 1 to 14, for example `{"kick": [1], "snare": [3], "hat": [7]}`.
   A pad not listed is `other`; pads 15 and 16 are never read as drums. A pad in two
@@ -193,7 +199,8 @@ State replies gain:
 - `read <K row> <S row> <H row>`: the pattern of the bar that ended, each row a letter
   and 16 steps (`K x.......x.x.....`); `-` before a bar is read
 - `feel <time> <four on the floor 0|1> <hats> <weight>`: the feel of that bar, the
-  weight a whole number (`-` when unknown); `- - - -` before a bar is read
+  weight a whole number (`-` when unknown); `- - - -` before a bar is read (#320 adds
+  `<varied 0|1>` at the end, and a fifth `-`)
 - `held <time> <four on the floor 0|1> <hats> <weight>`: the feel that is held, the
   same way
 - `moves <moves…>`: the moves from home of the feel that is held (`-` for none)
@@ -264,3 +271,40 @@ unchanged.
 - Bars with fewer than `fill_hits` hits are not read, as before: they do not count
   towards `OTHER_BARS` or break a run of them. `four_on_floor`, `hats` and the weight
   are held as before.
+
+### Amendment: playing around the groove (#320)
+
+A take of 73 bars on a steady clock showed a musician playing around the groove for a
+few bars (five of six bars different from the bar before and after) and then
+returning to it. No move answered that, and the fill read at the end of each phrase
+moved the band between levels every four bars. The format gains one move; the log line
+and the state replies gain one part; `ensemble` is unchanged.
+
+- **The base bar.** `play-set` keeps the bar the musician keeps returning to: among the
+  last `BASE_BARS` (8) read bars whose `time` and `four_on_floor` are the ones that are
+  held, the bar that the most other of those bars match; it needs at least one other,
+  and the latest wins a tie. It stays until another is found. When the `time` or the
+  `four_on_floor` that is held changes, there is none until one is found among the
+  bars read after the change.
+- **A match allows one step.** Two bars are compared role by role (kick, snare, hat):
+  each step of one is paired with at most one step of the same role in the other that
+  is the same step or one step away, within the bar. The distance is the number of
+  steps left unpaired in both bars; two bars match when it is 0. A bar read a step late
+  matches.
+- **A varied bar** has a base bar, a distance from it of at least `VARIED_STEPS` (2),
+  at most one step fewer than it (a bar that thins out is not varied), and is not
+  another skeleton that can be told (a `time` other than `other` whose `time` or
+  `four_on_floor` differs from the ones held: that bar starts another move).
+- **The move.** `varied` is held by itself, like `four_on_floor` and `hats`, and is
+  false until it has been held. It is a move from home when it is held and was not in
+  the home feel. The variant is chosen as before, the first in the order of the file
+  whose move is among the moves, so a set lists the variants of the skeleton moves
+  before it. The engine does not say what the variation means; it reads that the bars
+  differ from the base bar.
+- **No fill while varied.** When the set has a variant whose move is `varied` and the
+  last reading holds `varied`, `Map.early` counts no fill: the bars around it differ as
+  much as it does, and the start for the variant returned at the bar line is the one
+  that is sent. A set without such a variant reads fills as before.
+- **What was read.** A varied feel ends with `, varied` in the log line (`feel other,
+  hats few, weight 100, varied`); the state replies `feel` and `held` gain a fifth
+  argument, `<varied 0|1>` (`-` before a bar is read), and `moves` may name `varied`.

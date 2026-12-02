@@ -27,17 +27,30 @@ be told, and says nothing about `time` (#312, `hold_time`): the `time` that is h
 the `time` the last `HELD_BARS` bars with a `time` other than `other` agree on (they
 need not be next to each other), else the one held before. After `OTHER_BARS` such
 bars in a row, `other` is held, and the bars before them no longer count towards the
-next `time`. A feel is held once each of the three parts has been held, not
-necessarily in the same bars (`hold`). The feel that is held goes
+next `time`. `varied` is held by itself in the same way as `four_on_floor` and `hats`,
+and is false until it has been held (#320). A feel is held once each of `time`,
+`four_on_floor` and `hats` has been held, not necessarily in the same bars (`hold`).
+The feel that is held goes
 to the map in every `Reading`, whether or not the tracker holds a groove (#308): the
 bars of a move can differ too much from each other for the tracker to hold one. It is
 `None` until a feel is held.
+
+**The base bar** (#320). Whether a bar is `varied` is read against the base bar, the
+bar the musician keeps returning to (`grooves.feel.feel`'s `base`). Among the last
+`BASE_BARS` read bars (those with at least `fill_hits` hits) whose `time` and
+`four_on_floor` are the ones that are held, the base bar is the one that the most
+other of those bars match (`grooves.feel.distance` 0); it needs at least one other,
+and the latest wins a tie (`base_bar`). Once found it stays until another is found.
+When the `time` or the `four_on_floor` that is held changes, there is no base bar until
+one is found among the bars read from then on. A bar is read against the base bar kept
+before it, so its `time` and `four_on_floor` are compared with the ones that are held.
 
 **What was read.** The log line of every bar line, and the state replies, also give
 the pattern of the bar that ended (`K`, `S` and `H` rows of 16 steps), the offset of
 its hits from their steps (`offset_ms`: the circular mean in ms, negative is early;
 `-` for a bar without hits, #310), its feel, the feel that is held and the moves from
-home (`what_was_read`).
+home (`what_was_read`). A feel that is varied ends with `, varied` in the log line and
+with 1 in the state replies (#320).
 
 **Shift.** The control `shift-ms` (a whole number, `SHIFT_MS` -100 to 100, default 0)
 places every pad hit on the grid as if it had arrived that many ms later
@@ -91,12 +104,13 @@ from mpc_iml.ensemble import DEFAULT_ROLES, ROLES
 from mpc_iml.frames import PADS
 from mpc_iml.grooves import CONTROL_PADS, STEPS, Pattern, Tracker, pattern
 from mpc_iml.grooves.early import EARLY_STEP, cut, leaving
-from mpc_iml.grooves.feel import Feel, feel, moves, weight
+from mpc_iml.grooves.feel import Feel, distance, feel, moves, weight
 from mpc_iml.presets import ControlHandler, Preset
 from mpc_iml.setmap import PHRASE, Map, Reading, Settings, Step, status
 from mpc_iml.sets import SetFile, read_set
 
 __all__ = [
+    "BASE_BARS",
     "FILL_MORE",
     "HELD_BARS",
     "OTHER_BARS",
@@ -111,6 +125,7 @@ __all__ = [
     "START_STEP",
     "START_VELOCITY",
     "PlaySet",
+    "base_bar",
     "busier",
     "feel_text",
     "held_feel",
@@ -135,6 +150,9 @@ OTHER_BARS = 4
 """The bars in a row whose `time` is `other` after which `other` is held (#312)."""
 
 _OTHER = "other"
+
+BASE_BARS = 8
+"""The read bars among which the base bar is found (#320)."""
 
 START_VELOCITY = 100
 
@@ -179,20 +197,21 @@ def held_part[T](values: Sequence[T], before: T | None) -> T | None:
 
 @dataclasses.dataclass(frozen=True)
 class HeldParts:
-    """The parts of the feel that are held, each `None` until it has been held, and
-    the weight of the last bars."""
+    """The parts of the feel that are held, each `None` until it has been held (`varied`
+    false), and the weight of the last bars."""
 
     time: str | None = None
     four_on_floor: bool | None = None
     hats: str | None = None
     weight: float | None = None
+    varied: bool = False
 
     @property
     def feel(self) -> Feel | None:
         """The feel that is held, `None` while a part has never been held."""
         if self.time is None or self.four_on_floor is None or self.hats is None:
             return None
-        return Feel(self.time, self.four_on_floor, self.hats, self.weight)
+        return Feel(self.time, self.four_on_floor, self.hats, self.weight, self.varied)
 
 
 @dataclasses.dataclass(frozen=True)
@@ -222,9 +241,10 @@ def hold_time(time: str, before: HeldTime) -> HeldTime:
 
 def hold(bars: Sequence[Feel], before: HeldParts, time: str | None) -> HeldParts:
     """The parts held after the feels of the read `bars`: `time` as given
-    (`hold_time`), and each of `four_on_floor` and `hats` by itself (`held_part` of the
-    last `HELD_BARS`, from the part of `before`), with the mean weight of those bars
-    (`None` when one is unknown). Fewer than `HELD_BARS` bars change only the time."""
+    (`hold_time`), and each of `four_on_floor`, `hats` and `varied` by itself
+    (`held_part` of the last `HELD_BARS`, from the part of `before`), with the mean
+    weight of those bars (`None` when one is unknown). Fewer than `HELD_BARS` bars
+    change only the time."""
     if len(bars) < HELD_BARS:
         return dataclasses.replace(before, time=time)
     last = bars[-HELD_BARS:]
@@ -235,6 +255,7 @@ def hold(bars: Sequence[Feel], before: HeldParts, time: str | None) -> HeldParts
         held_part([f.four_on_floor for f in last], before.four_on_floor),
         held_part([f.hats for f in last], before.hats),
         mean,
+        held_part([f.varied for f in last], before.varied) is True,
     )
 
 
@@ -248,6 +269,22 @@ def held_feel(bars: Sequence[Feel], before: Feel | None) -> Feel | None:
     for f in bars:
         time = hold_time(f.time, time)
     return hold(bars, parts, time.time).feel
+
+
+def base_bar(
+    bars: Sequence[tuple[Pattern, Feel]], time: str | None, four_on_floor: bool | None
+) -> Pattern | None:
+    """The base bar among the last `BASE_BARS` read `bars` (pattern and feel) whose
+    `time` and `four_on_floor` are the ones given: the one that the most other of those
+    bars match (`distance` 0), the latest on a tie; `None` when none matches another."""
+    found = [p for p, f in bars[-BASE_BARS:] if (f.time, f.four_on_floor) == (time, four_on_floor)]
+    best: Pattern | None = None
+    most = 0
+    for i, p in enumerate(found):
+        matches = sum(1 for j, q in enumerate(found) if j != i and distance(p, q) == 0)
+        if matches and matches >= most:
+            best, most = p, matches
+    return best
 
 
 def offset_ms(hits: Sequence[GridHit]) -> float | None:
@@ -303,18 +340,19 @@ def _weight(f: Feel) -> int | str:
 
 
 def feel_text(f: Feel | None) -> str:
-    """`f` in words, for example `normal, four on the floor, hats 8ths, weight 100`;
-    `-` for `None`."""
+    """`f` in words, for example `normal, four on the floor, hats 8ths, weight 100`
+    (and `, varied` when it is varied); `-` for `None`."""
     if f is None:
         return "-"
     floor = ", four on the floor" if f.four_on_floor else ""
-    return f"{f.time}{floor}, hats {f.hats}, weight {_weight(f)}"
+    varied = ", varied" if f.varied else ""
+    return f"{f.time}{floor}, hats {f.hats}, weight {_weight(f)}{varied}"
 
 
 def _feel_args(f: Feel | None) -> list[int | float | str]:
     if f is None:
-        return ["-", "-", "-", "-"]
-    return [f.time, int(f.four_on_floor), f.hats, _weight(f)]
+        return ["-", "-", "-", "-", "-"]
+    return [f.time, int(f.four_on_floor), f.hats, _weight(f), int(f.varied)]
 
 
 class PlaySet:
@@ -341,6 +379,10 @@ class PlaySet:
         self._parts = HeldParts()
         self._time = HeldTime()
         self._held: Feel | None = None
+        self._bars: list[tuple[Pattern, Feel]] = []
+        """The last read bars since the held `time` or `four_on_floor` changed."""
+        self._skeleton: tuple[str | None, bool | None] = (None, None)
+        self._base: Pattern | None = None
         self._groove: tuple[int, int] | None = None
         """The bar last read and the groove held in it."""
         self.roles: list[str] = list(DEFAULT_ROLES)
@@ -516,6 +558,9 @@ class PlaySet:
         self._parts = HeldParts()
         self._time = HeldTime()
         self._held = None
+        self._bars = []
+        self._skeleton = (None, None)
+        self._base = None
         self._groove = None
         self._read = None
 
@@ -541,9 +586,9 @@ class PlaySet:
         p = pattern(hits, self.roles)
         decision = self._tracker.observe(bar, p)
         self._groove = (bar, decision.groove) if decision.groove is not None else None
-        bar_feel = feel(p, weight(h.velocity for h in hits))
+        bar_feel = feel(p, weight(h.velocity for h in hits), self._base)
         self._read = (p, bar_feel, offset_ms(hits))
-        self._hold(bar_feel, hits)
+        self._hold(p, bar_feel, hits)
         step = self._map.bar(Reading(bar, decision, self._held, len(hits)))
         self._step = step
         self._send(step, start.bar, START_STEP)
@@ -608,14 +653,22 @@ class PlaySet:
         self._log(f"{NAME}: {status(step)}")
         return True
 
-    def _hold(self, bar_feel: Feel, hits: Sequence[GridHit]) -> None:
-        """Keep the feel of a bar with at least `fill_hits` hits (module docstring)."""
+    def _hold(self, p: Pattern, bar_feel: Feel, hits: Sequence[GridHit]) -> None:
+        """Keep the feel of a bar with at least `fill_hits` hits, and find the base bar
+        (module docstring)."""
         if len(hits) < self.settings.fill_hits:
             return
         self._feels = [*self._feels, bar_feel][-HELD_BARS:]
         self._time = hold_time(bar_feel.time, self._time)
         self._parts = hold(self._feels, self._parts, self._time.time)
         self._held = self._parts.feel
+        skeleton = (self._parts.time, self._parts.four_on_floor)
+        if skeleton != self._skeleton:
+            self._skeleton, self._bars, self._base = skeleton, [], None
+        self._bars = [*self._bars, (p, bar_feel)][-BASE_BARS:]
+        found = base_bar(self._bars, *skeleton)
+        if found is not None:
+            self._base = found
 
     def state(self) -> list[tuple[str, ReplyArgs]]:
         """The state replies (ADR 0009)."""

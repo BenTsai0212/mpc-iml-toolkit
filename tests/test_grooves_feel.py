@@ -16,8 +16,10 @@ from mpc_iml.grooves.feel import (
     HATS_8THS,
     HATS_16THS,
     MOVES,
+    VARIED_STEPS,
     WEIGHT_STEP,
     Feel,
+    distance,
     feel,
     moves,
     weight,
@@ -135,6 +137,7 @@ def test_equal_feels_and_the_order_of_moves() -> None:
         "hats-8ths",
         "lighter",
         "heavier",
+        "varied",
     )
 
 
@@ -202,3 +205,74 @@ def test_cli_feel_is_not_with_json(capsys: pytest.CaptureFixture[str]) -> None:
 def test_without_feel_the_output_does_not_change(capsys: pytest.CaptureFixture[str]) -> None:
     assert main([str(DATA / "grooves-feel.jsonl")]) == 0
     assert "moves:" not in capsys.readouterr().out
+
+
+# Playing around the groove (#320)
+
+BASE = p((0, 6, 10), (4, 12), (2, 8, 14))
+"""Bar 12 of the take in #320."""
+
+
+@pytest.mark.parametrize(
+    ("bar", "steps"),
+    [
+        (BASE, 0),
+        (p((1, 7, 11), (5, 13), (3, 9, 15)), 0),
+        (p((0, 1, 6, 11), (4, 13), (3, 9, 15)), 1),
+        (p((0, 6, 10), (4, 12, 15), (2, 8, 14)), 1),
+        (p((0, 6, 10), (4, 12)), 3),
+        (p((0, 5, 7, 10, 15), (13, 14), (2, 6, 9)), 6),
+        (p((0, 7, 8)), 2 + 2 + 3),
+        (p((0, 2)), 3 + 2 + 3),
+    ],
+)
+def test_the_distance_pairs_steps_one_step_apart(bar: Pattern, steps: int) -> None:
+    assert distance(bar, BASE) == distance(BASE, bar) == steps
+
+
+def test_each_step_is_paired_once_and_within_the_bar() -> None:
+    assert distance(p((4, 5)), p((5,))) == 1
+    assert distance(p((3, 5)), p((4,))) == 1
+    assert distance(p((3, 5)), p((4, 6))) == 0
+    assert distance(p((15,)), p((0,))) == 2
+    assert distance(p(hat=(4,)), p(snare=(4,))) == 2
+
+
+def test_a_bar_is_varied_only_against_a_base_bar() -> None:
+    around = p((0, 5, 7, 10, 15), (13, 14), (2, 6, 9))
+    assert not feel(around).varied
+    assert feel(around, base=BASE).varied
+    assert feel(around, 90.0, BASE) == Feel("other", False, "few", 90.0, True)
+    assert not feel(BASE, base=BASE).varied
+
+
+@pytest.mark.parametrize(
+    ("bar", "varied"),
+    [
+        (p((0, 6, 10), (4, 12, 15), (2, 8, 14)), False),
+        (p((0, 6, 10, 15), (4, 12), (2, 8, 14)), False),
+        (p((0, 2, 6), (4, 12, 15), (2, 8, 14)), True),
+        (p((0, 6), (4, 12), (2, 5, 8, 11)), True),
+        (p((0, 6), (4, 12), (5, 11)), False),
+        (p((0, 6), (4,), (5, 11)), False),
+        (p((0, 6), (4, 12), (5,)), False),
+        (p((0, 6, 10), (8,), (2, 5, 8, 11, 14)), False),
+        (p((0, 4, 8, 12), (4, 12), (2, 8, 14)), False),
+        (p((0, 4, 8, 12, 14), (6,), (2, 8)), True),
+        (p((0, 1, 9), (2, 6, 10), (2, 8, 14)), False),
+        (p((0, 1, 9), (3, 7), (2, 8, 14)), True),
+    ],
+)
+def test_a_varied_bar(bar: Pattern, varied: bool) -> None:
+    """At least `VARIED_STEPS` from the base, at most one step fewer, and not another
+    skeleton that can be told (half-time, double-time, four on the floor)."""
+    assert VARIED_STEPS == 2
+    assert feel(bar, base=BASE).varied is varied
+
+
+def test_varied_is_a_move_from_a_home_that_is_not_varied() -> None:
+    varied = replace(HOME, varied=True)
+    assert moves(HOME, varied) == ("varied",)
+    assert moves(varied, varied) == ()
+    assert moves(varied, HOME) == ()
+    assert moves(HOME, replace(varied, time="half")) == ("half-time", "varied")

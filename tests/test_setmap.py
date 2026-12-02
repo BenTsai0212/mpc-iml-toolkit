@@ -35,6 +35,7 @@ FEELS = {
     "h": Feel("normal", False, "8ths"),
     "H": Feel("half", False, "8ths"),
     "F": Feel("normal", True, "8ths"),
+    "v": Feel("normal", False, "8ths", varied=True),
 }
 
 
@@ -47,8 +48,9 @@ def make_set(**fields: Any) -> SetFile:
 def readings(bars: str) -> list[tuple[Reading, bool]]:
     """One reading per character, and whether `early` sees a fill in that bar:
 
-    `h`, `H`, `F` a groove bar with that feel; `f` a fill (the groove stays); `E` a
-    fill that `early` sees too; `s` a sparse fill (1 hit); `.` no drums, no groove.
+    `h`, `H`, `F`, `v` a groove bar with that feel (`v` varied); `f` a fill (the groove
+    stays); `E` a fill that `early` sees too; `s` a sparse fill (1 hit); `.` no drums,
+    no groove.
     """
     out: list[tuple[Reading, bool]] = []
     feel: Feel | None = None
@@ -373,3 +375,54 @@ def test_a_fill_in_another_bar() -> None:
     bars = "g" * 9 + "f" + "g" * 6
     assert play_tracker(bars, Settings(fill_bars="any")) == [(10, 37)]
     assert play_tracker(bars, Settings()) == []
+
+
+# Playing around the groove (#320)
+
+AROUND = [{"name": "home"}, {"name": "around", "move": "varied"}]
+AROUND_STARTS = {
+    "home": {"verse": 36, "chorus": 37, "breakdown": 38},
+    "around": {"verse": 48, "chorus": 49, "breakdown": 50},
+}
+
+
+def around_set(variants: list[dict[str, Any]] = AROUND) -> SetFile:
+    starts = {v["name"]: {**AROUND_STARTS, **SET["starts"]}[v["name"]] for v in variants}
+    return make_set(variants=variants, starts=starts)
+
+
+@pytest.mark.parametrize(
+    ("bars", "settings", "expected"),
+    [
+        # varied in the last reading: the variant's start, and no fill at step 12
+        ("hhhhhhvE", Settings(), [(6, 48)]),
+        ("hhhhhvvEvvvh", Settings(), [(6, 48)]),
+        # the variant, then home again; a fill counts once varied is not held (the band
+        # is still in `around` in bar 11, so the fill asks for its next level)
+        ("hhhhhhvEhhhE", Settings(gate="off"), [(6, 48), (10, 36), (11, 49, "early")]),
+        # a fill while the feel is not varied counts as before
+        ("hhhhhhhE", Settings(), [(7, 37, "early")]),
+        ("hhhhhhvhhhhE", Settings(), [(6, 48), (10, 36)]),
+    ],
+)
+def test_no_fill_while_varied(bars: str, settings: Settings, expected: list[Any]) -> None:
+    assert play(bars, settings, around_set()) == expected
+
+
+def test_a_set_without_the_variant_counts_fills_while_varied() -> None:
+    assert play("hhhhhhvE", found=make_set()) == [(7, 37, "early")]
+    slow = around_set([{"name": "home"}, {"name": "slow", "move": "half-time"}])
+    assert play("hhhhhhvE", found=slow) == [(7, 37, "early")]
+
+
+def test_the_variants_of_skeleton_moves_come_first() -> None:
+    """The first variant in the order of the file whose move is among the moves."""
+    feels = {"h": FEELS["h"], "w": Feel("half", False, "8ths", varied=True)}
+    first = around_set([*AROUND, {"name": "slow", "move": "half-time"}])
+    later = around_set([AROUND[0], {"name": "slow", "move": "half-time"}, AROUND[1]])
+    for found, note in ((first, 48), (later, 40)):
+        m = Map(found)
+        steps = [
+            m.bar(Reading(bar, Decision(bar, groove=1), feels[t], 8)) for bar, t in enumerate("hhw")
+        ]
+        assert steps[-1].start is not None and steps[-1].start.note == note
