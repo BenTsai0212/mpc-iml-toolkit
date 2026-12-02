@@ -20,6 +20,15 @@ The optional `roles` says which pads of the set's drum rack are the kick, the sn
 and the hat (pads 1 to 14; a pad not listed is `other`); without it a set uses
 `ensemble.DEFAULT_ROLES` (#308).
 
+The optional `settings` says how the set is played (#324): an object whose keys are
+controls of `play-set` (`SET_SETTINGS`: the fields of `setmap.Settings`, by their
+control names in `SETTINGS`, and `fill-more`), for example
+`"settings": {"down": "sparse", "sparse-hits": 5}`. A key that is not one of them, or a
+value the control of that name would refuse (alone, or together with the others, as
+`setmap.Settings` checks), is an error of the file. `shift-ms` is not one of them: it
+belongs to the machine, not to the set. Choosing the set in `play-set` gives each of
+them the file's value, or its default when the file does not name it.
+
 Nothing here sends anything or reads the drums; `ensemble` does not import it.
 
     python -m mpc_iml.sets check <file>…
@@ -30,7 +39,7 @@ import json
 import math
 import sys
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -40,10 +49,13 @@ from mpc_iml.grooves.feel import MOVES
 
 __all__ = [
     "CHANNEL",
+    "FILL_MORE",
     "LEVELS",
     "NOTES",
     "ROLE_PADS",
+    "SETTINGS",
     "SET_FORMAT",
+    "SET_SETTINGS",
     "TEMPO_RANGE",
     "VARIANTS",
     "Cell",
@@ -54,6 +66,7 @@ __all__ = [
     "parse_set",
     "read_set",
     "role_text",
+    "settings_text",
 ]
 
 SET_FORMAT = "mpc-iml-set"
@@ -70,8 +83,25 @@ ROLE_PADS = (1, 14)
 """The pads a set's `roles` may name; pads 15 and 16 are never read as drums."""
 _ROLES = ("kick", "snare", "hat")
 
+SETTINGS = {
+    "down": "down",
+    "fill-bars": "fill_bars",
+    "fill-hits": "fill_hits",
+    "gate": "gate",
+    "gate-bars": "gate_bars",
+    "half-time": "half_time",
+    "meter-bars": "meter_bars",
+    "sparse-hits": "sparse_hits",
+}
+"""The controls of `play-set` (and its state replies) of the fields of
+`setmap.Settings`."""
+FILL_MORE = (0, 8)
+"""The lowest and highest `fill-more` of `play-set`."""
+SET_SETTINGS = (*SETTINGS, "fill-more")
+"""The controls of `play-set` a set's `settings` may name; not `shift-ms` (#324)."""
+
 _TOP: tuple[str, ...] = ("format", "format_version", "name", "title", "description", "tempo")
-_TOP += ("channel", "levels", "break", "variants", "starts", "roles")
+_TOP += ("channel", "levels", "break", "variants", "starts", "roles", "settings")
 _REQUIRED: tuple[str, ...] = ("format", "format_version", "name", "title", "tempo", "levels")
 _REQUIRED += ("variants", "starts")
 _VARIANT = ("name", "title", "move")
@@ -118,6 +148,10 @@ class SetFile:
     """The role of pads 1 to 16: the file's `roles`, else `ensemble.DEFAULT_ROLES`."""
     named_roles: bool = False
     """Whether the file names `roles`."""
+    settings: Mapping[str, int | str] = field(default_factory=dict)
+    """The file's `settings`, by control name in the order of `SET_SETTINGS`."""
+    named_settings: bool = False
+    """Whether the file names `settings`."""
 
     @property
     def home(self) -> Variant:
@@ -302,6 +336,62 @@ def _roles(value: Any, origin: str) -> tuple[str, ...]:
     return tuple(roles)
 
 
+def _refused(origin: str, key: str, value: Any, why: str) -> ContentError:
+    return _fail(
+        origin,
+        f"settings.{key}: {value!r} is refused: {why}; keys: {', '.join(SET_SETTINGS)}",
+    )
+
+
+def _settings_check(values: Mapping[str, int | str]) -> str | None:
+    """Why `setmap.Settings` refuses `values` (control names), or `None`."""
+    from mpc_iml.setmap import Settings  # setmap imports this module
+
+    try:
+        Settings(**{SETTINGS[k]: v for k, v in values.items() if k in SETTINGS})  # type: ignore[arg-type]
+    except ValueError as error:
+        why = str(error)
+        for key, name in SETTINGS.items():
+            why = why.replace(name, key)
+        return why
+    return None
+
+
+def _settings(value: Any, origin: str) -> dict[str, int | str]:
+    if not isinstance(value, dict):
+        raise _fail(
+            origin,
+            f"settings must map controls of play-set to values; keys: {', '.join(SET_SETTINGS)}",
+        )
+    from mpc_iml.setmap import Settings  # setmap imports this module
+
+    defaults = Settings()
+    found: dict[str, int | str] = {}
+    for key, entry in value.items():
+        if key not in SET_SETTINGS:
+            raise _fail(
+                origin, f"settings: {key!r} is not a setting; keys: {', '.join(SET_SETTINGS)}"
+            )
+        whole = key == "fill-more" or isinstance(getattr(defaults, SETTINGS[key]), int)
+        if whole and not _whole(entry):
+            raise _refused(origin, key, entry, "a whole number")
+        if not whole and not isinstance(entry, str):
+            raise _refused(origin, key, entry, "text")
+        if key == "fill-more":
+            low, high = FILL_MORE
+            if not low <= entry <= high:
+                raise _refused(origin, key, entry, f"fill-more must be {low} to {high}")
+        found[key] = entry
+    why = _settings_check(found)
+    if why is not None:
+        # the key the reason begins with, else the first key refused alone
+        begins = (k for k in found if why.startswith(f"{k} "))
+        alone = (k for k in found if _settings_check({k: found[k]}) is not None)
+        named = next(begins, next(alone, next(iter(found))))
+        raise _refused(origin, named, found[named], why)
+    return {key: found[key] for key in SET_SETTINGS if key in found}
+
+
 def parse_set(data: Any, origin: str = "set") -> SetFile:
     """Validate a set file's JSON object; raises `ContentError` naming `origin` and the
     field, for example `harbour-lights.json: variants[1].move: 'swing' is not a move`."""
@@ -330,6 +420,8 @@ def parse_set(data: Any, origin: str = "set") -> SetFile:
     starts = _starts(data["starts"], origin, variants, places)
     named = "roles" in data
     roles = _roles(data["roles"], origin) if named else DEFAULT_ROLES
+    named_settings = "settings" in data
+    settings = _settings(data["settings"], origin) if named_settings else {}
     return SetFile(
         name,
         title,
@@ -343,6 +435,8 @@ def parse_set(data: Any, origin: str = "set") -> SetFile:
         origin,
         roles,
         named,
+        settings,
+        named_settings,
     )
 
 
@@ -370,16 +464,23 @@ def role_text(roles: Sequence[str]) -> str:
     return ", ".join(parts)
 
 
+def settings_text(settings: Mapping[str, int | str]) -> str:
+    """`settings` in the words of the controls, for example `down sparse, sparse-hits 5`
+    (`-` for none)."""
+    return ", ".join(f"{key} {value}" for key, value in settings.items()) or "-"
+
+
 def line(found: SetFile) -> str:
     """One line about a set: its name, levels, break and variants with their moves, and
-    its roles when the file names them."""
+    its roles and settings when the file names them."""
     levels = " < ".join(found.levels)
     variants = ", ".join(f"{v.name} ({v.move or 'home'})" for v in found.variants)
     brk = f"; break {found.break_}" if found.break_ is not None else ""
     roles = f"; roles {role_text(found.roles)}" if found.named_roles else ""
+    settings = f"; settings {settings_text(found.settings)}" if found.named_settings else ""
     return (
         f"set {found.name!r}: levels {levels}{brk}; variants {variants};"
-        f" channel {found.channel}, {found.tempo:g} BPM{roles}"
+        f" channel {found.channel}, {found.tempo:g} BPM{roles}{settings}"
     )
 
 

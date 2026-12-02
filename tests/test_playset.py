@@ -1087,3 +1087,92 @@ def test_a_set_without_a_variant_for_varied_sends_the_same_starts(folder: Path) 
     play(rig, bars_of(names))
     sent = [(tick // BAR, tick % BAR // STEP, note) for tick, _, note, _ in rig.on()]
     assert sent == [(11, 12, 37), (15, 12, 36), (31, 12, 37), (35, 1, 39), (35, 12, 36)]
+
+
+SPARSE = {KICK: (0, 8), SNARE: (4, 12)}
+"""Home without its hats: four hits."""
+
+SPARSE_SETTINGS = {"down": "sparse", "sparse-hits": 5}
+
+
+def default_settings(rig: Rig) -> dict[str, list[Any]]:
+    return {name: rig.state()[name] for name in [*SETTINGS, "fill-more"]}
+
+
+def test_the_settings_of_the_set_are_applied_on_choosing(tmp_path: Path) -> None:
+    write_set(tmp_path, {**SET, "settings": {**SPARSE_SETTINGS, "fill-more": 2}})
+    rig = Rig(tmp_path, choose=None)
+    before = default_settings(rig)
+    rig.play.controls()["shift-ms"]([10])
+    rig.play.controls()["gate"](["off"])
+    rig.play.controls()["set"](["test-set"])
+    state = rig.state()
+    assert state["down"] == ["sparse"] and state["sparse-hits"] == [5]
+    assert state["fill-more"] == [2] and rig.play.fill_more == 2
+    assert state["gate"] == before["gate"] == ["fills"]
+    assert state["shift-ms"] == [10]
+    assert rig.log[-1] == (
+        "play-set: set 'test-set' plays with settings down sparse, sparse-hits 5, fill-more 2"
+    )
+
+
+def test_a_set_without_settings_leaves_every_setting_at_its_default(folder: Path) -> None:
+    rig = Rig(folder, choose=None)
+    before = default_settings(rig)
+    controls = rig.play.controls()
+    controls["down"](["sparse"])
+    controls["sparse-hits"]([5])
+    controls["fill-more"]([3])
+    controls["shift-ms"]([-20])
+    controls["set"](["test-set"])
+    assert default_settings(rig) == before
+    assert rig.state()["shift-ms"] == [-20]
+    assert not any("plays with settings" in line for line in rig.log)
+
+
+def test_a_control_after_choosing_changes_the_setting_until_the_set_is_chosen_again(
+    tmp_path: Path,
+) -> None:
+    write_set(tmp_path, {**SET, "settings": SPARSE_SETTINGS})
+    rig = Rig(tmp_path, settings={"sparse-hits": 3, "gate": "off"})
+    assert rig.state()["sparse-hits"] == [3] and rig.state()["gate"] == ["off"]
+    rig.play.controls()["set"](["test-set"])
+    assert rig.state()["sparse-hits"] == [5] and rig.state()["gate"] == ["fills"]
+    rig.play.controls()["sparse-hits"]([3])
+    rig.play.data_folder(tmp_path)
+    assert rig.state()["sparse-hits"] == [5]
+
+
+def test_a_set_with_wrong_settings_is_skipped(tmp_path: Path) -> None:
+    write_set(tmp_path)
+    write_set(tmp_path, {**SET, "name": "bad", "settings": {"shift-ms": 10}})
+    rig = Rig(tmp_path)
+    assert rig.state()["sets"] == ["test-set"] and rig.state()["skipped"] == [1]
+    assert any("settings: 'shift-ms' is not a setting" in line for line in rig.log)
+
+
+def play_sparse(rig: Rig) -> None:
+    """Home, a fill at the end of the second phrase (up a level), then home without its
+    hats."""
+    rig.start()
+    for bar in range(7):
+        rig.bar(bar, HOME)
+    rig.bar(7, FILL)
+    for bar in range(8, 16):
+        rig.bar(bar, SPARSE)
+    rig.until(16 * BAR)
+
+
+def test_settings_in_the_file_send_the_same_starts_as_the_controls(tmp_path: Path) -> None:
+    write_set(tmp_path)
+    by_controls = Rig(tmp_path, settings=SPARSE_SETTINGS)
+    play_sparse(by_controls)
+    write_set(tmp_path, {**SET, "settings": SPARSE_SETTINGS})
+    by_file = Rig(tmp_path)
+    play_sparse(by_file)
+    assert by_file.on() == by_controls.on()
+    assert [note for _, _, note, _ in by_file.on()] == [37, 36]
+    write_set(tmp_path)
+    without = Rig(tmp_path)
+    play_sparse(without)
+    assert [note for _, _, note, _ in without.on()] == [37]

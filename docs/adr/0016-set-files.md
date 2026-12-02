@@ -2,7 +2,7 @@
 
 - Status: Proposed
 - Date: 2026-11-29
-- Related: RFC 0007, ADR 0008, ADR 0009, ADR 0014, #294, #297, #304, #308, #310, #312, #320
+- Related: RFC 0007, ADR 0008, ADR 0009, ADR 0014, #294, #297, #304, #308, #310, #312, #320, #322, #324
 
 > **Amendment (2026-11-30, #308).** A set names the pad roles of its drum rack
 > (`roles`, optional), because each Live set has its own rack; `play-set` reads the
@@ -26,6 +26,11 @@
 > **Amendment (2026-12-02, #322).** `varied` is read against the home bar, which is not
 > replaced while the map runs, and the early reading counts no fill only in the bar
 > going into the variant for `varied`. See the amendment "Varied against the home bar".
+>
+> **Amendment (2026-12-02, #324).** A set names the settings of `play-set` it is played
+> with (`settings`, optional), and choosing the set applies them; `shift-ms` is not one
+> of them. Format 1 is amended in place, as for `roles`. See "Format 1" and the
+> amendment "The settings of a set".
 
 ## Context
 
@@ -114,6 +119,14 @@ reaches Live.
   roles, a pad outside 1 to 14, another role name, or a value that is not a list of
   whole numbers is an error. Without `roles` a set uses `ensemble.DEFAULT_ROLES`.
   `SetFile.roles` gives the roles as 16 names, pads 1 to 16.
+- `settings` (optional, #324): an object whose keys are controls of `play-set`
+  (`sets.SET_SETTINGS`): `down`, `fill-bars`, `fill-hits`, `gate`, `gate-bars`,
+  `half-time`, `meter-bars`, `sparse-hits` (the fields of `setmap.Settings`) and
+  `fill-more`, for example `{"down": "sparse", "sparse-hits": 5}`. A value is text for
+  `down`, `fill-bars`, `gate` and `half-time`, and a whole number for the others. Another
+  key (`shift-ms` too), or a value the control of that name would refuse (alone, or
+  together with the others, as `setmap.Settings` checks, for example `gate-bars` above
+  `meter-bars`), is an error that names the key and the value and lists the keys.
 - `starts`: for every variant (by name), a note number (0 to 127) for every level, and
   for the break when there is one. No note number appears twice, so each note starts
   one scene.
@@ -127,7 +140,8 @@ reaches Live.
   its note).
 - `python -m mpc_iml.sets check <file>…` prints one line for each file or its error,
   and exits 1 when a file has errors. The line gives the roles of a set that names
-  them (`roles kick 1, snare 3, hat 7`).
+  them (`roles kick 1, snare 3, hat 7`), and after them the settings of a set that
+  names them, in the words of the controls (`settings down sparse, sparse-hits 5`).
 - The state of the map, which reads the drums bar by bar and says which cell to start,
   is a module of its own without I/O (#297 PR 2). Sending the starts is step 3 of
   RFC 0007.
@@ -335,3 +349,27 @@ bar" and "No fill while varied" of the amendment above; the rest stands.
   the start of a change to a variant whose move is `varied`; that start is the one
   sent. In every other bar fills count as before #320, also while the band is at that
   variant and `varied` is held. A set without such a variant reads fills as before.
+
+### Amendment: the settings of a set (#324)
+
+In the last takes the musician sent `down sparse` and `sparse-hits 5` after the engine
+started, every time: a bar with at most five hits takes the band down a level, and a
+fill only takes it up. That is how this set is played, and the values belong to the
+set: five hits is "the home groove without its hats" for a home groove of eight steps,
+and another set would name another number. In the set file, a take can be repeated
+from the set file and the recording alone.
+
+- **The field.** `settings` (see "Format 1"). `format_version` stays 1; a file without
+  the field reads as before.
+- **Choosing a set.** When a set becomes the chosen one (the control `set`, or the data
+  folder read again while it is chosen), each of those settings takes the file's value,
+  or its default when the file does not name it. This is a change: a setting sent as a
+  control before the set was chosen is replaced, also by a set without `settings`. A
+  control sent after that changes the setting as before, until the set is chosen again
+  or the data folder is read again, as `role` does for the roles.
+- **`shift-ms` is not in the set.** It places the hits as if they arrived later, for the
+  latency of the sound on the musician's machine (#310): it belongs to the machine, not
+  to the set, and choosing a set leaves it as it is.
+- **What is shown.** When a set with `settings` is chosen, `play-set` logs one line that
+  names them (`play-set: set 'harbour-lights' plays with settings down sparse,
+  sparse-hits 5`). The state replies of the settings give the values as before.
