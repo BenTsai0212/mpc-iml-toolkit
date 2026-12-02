@@ -334,7 +334,7 @@ and full state; integer arguments such as the version and reply port also accept
 whole-number float like `1.0`, so plain Pure Data messages work without a type tag), `/mpciml/class soft`, `/mpciml/record/start`, play,
 `/mpciml/record/stop`, then `/mpciml/train`, `/mpciml/run` and `/mpciml/stop`.
 `/mpciml/examples/save <name>` writes `my-data/<name>.jsonl` (an ADR 0002
-recording); the engine writes nothing outside that folder. Every message gets a
+recording); without `--takes` the engine writes nothing outside that folder. Every message gets a
 reply, a state report or an `/mpciml/error`. For a preset with MIDI output,
 `/mpciml/midi/learn <output>` (1 for its first controller), in `idle` or `training`,
 sends a short sweep on that one controller so a DAW can learn it, and answers
@@ -343,6 +343,18 @@ sends a short sweep on that one controller so a DAW can learn it, and answers
 classification) and MIDI controllers (0 without MIDI output), so a front end shows
 the right controls. Ctrl-C stops the engine: input and
 sockets are closed and a training in progress is finished first.
+
+`--takes <folder>` keeps the run as a take, for every preset (#314): the engine
+creates the folder when missing and writes `take-<YYYYMMDD-HHMMSS>.jsonl`, a
+recording (ADR 0002) of every pad event and, with `--clock` or `--clock-port`, every
+clock message it read, with the times it used (as `python -m mpc_iml.record --clock`
+writes them, so `python -m mpc_iml.grid` reads it), and `take-<YYYYMMDD-HHMMSS>.log`,
+every line it and the preset logged, as printed. The names are the local time the
+engine started; an existing file is never overwritten (a second run in the same
+second gets `-2`). The engine prints both paths when it starts and, after Ctrl-C, the
+number of events and lines written; nothing else changes. `--takes` with
+`--replay` is refused. Takes are your own material: keep them outside the
+repository, for example `--takes mpc-iml-data/takes` (git ignores the data folder).
 
 Protocol 1.3 adds kits for presets with named outputs (`pressure`; see
 [Named outputs, modules and kits](#named-outputs-modules-and-kits)). The full state

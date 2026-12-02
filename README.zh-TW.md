@@ -276,13 +276,22 @@ uv run python -m mpc_iml.engine my-data --replay tests/fixtures/recordings/hold-
 也接受值為整數的 float，例如 `1.0`，所以 Pure Data 不設型別標記的一般訊息也能用）、
 `/mpciml/class soft`、`/mpciml/record/start`、演奏、`/mpciml/record/stop`，接著
 `/mpciml/train`、`/mpciml/run`、`/mpciml/stop`。`/mpciml/examples/save <名稱>` 寫入
-`my-data/<名稱>.jsonl`（ADR 0002 格式的錄音）；engine 不會寫入這個資料夾以外的地方。每個
+`my-data/<名稱>.jsonl`（ADR 0002 格式的錄音）；沒有 `--takes` 時 engine 不會寫入這個資料夾以外的地方。每個
 訊息都會得到回覆、狀態回報或 `/mpciml/error`。有 MIDI 輸出的 preset，在 `idle` 或 `training`
 時送 `/mpciml/midi/learn <輸出>`（1 是第一個 controller），engine 只在該 controller 送出一段
 短的掃動讓 DAW 學習，並回覆 `/mpciml/midi/sent <輸出> <controller>`。engine 回報 preset 時一併送出
 `/mpciml/layout <targets> <controllers>`：preset 的目標值個數（分類為 0）與 MIDI controller
 個數（沒有 MIDI 輸出為 0），讓前端顯示對應的控制項。按 Ctrl-C 停止 engine：關閉輸入與 socket，
 進行中的訓練會先完成。
+
+`--takes <資料夾>` 把這次執行留成一個 take，所有 preset 都可用（#314）：engine 在資料夾不存在時
+建立它，寫入 `take-<YYYYMMDD-HHMMSS>.jsonl`，即 engine 讀到的每個 pad 事件與（有 `--clock` 或
+`--clock-port` 時）每個 clock 訊息，以 engine 使用的時間寫成錄音（ADR 0002，與
+`python -m mpc_iml.record --clock` 的寫法相同，`python -m mpc_iml.grid` 可讀），以及
+`take-<YYYYMMDD-HHMMSS>.log`，即 engine 與 preset 印出的每一行。檔名是 engine 啟動時的本地時間；
+不覆寫已有的檔案（同一秒的第二次執行加上 `-2`）。engine 啟動時印出兩個路徑，Ctrl-C 後印出寫入的
+事件數與行數；其他行為不變。`--takes` 與 `--replay` 一起使用時會被拒絕。take 是音樂家自己的素材：
+放在 repo 之外，例如 `--takes mpc-iml-data/takes`（git 忽略資料資料夾）。
 
 1.3 版為有輸出名稱的 preset（`pressure`；見[輸出名稱、module 與 kit](#輸出名稱module-與-kit)）
 加上 kit。完整狀態與 `preset/load` 另外送出 `/mpciml/names`（輸出名稱）、`/mpciml/kit`（範例集
