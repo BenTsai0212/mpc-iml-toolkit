@@ -1009,3 +1009,81 @@ def test_the_base_bar_is_the_one_most_others_match() -> None:
     assert base_bar([a, a] + [b] * 7, "normal", False) == b[0]
     assert base_bar([a, a] + [half] * 6, "normal", False) == a[0]
     assert base_bar([a, a] + [half] * 7, "normal", False) is None
+
+
+# Read against the home bar (#322)
+
+AROUND_HOME = """
+h K x.....x...x..... S ....x.......x... H ..x.....x.....x.
+a K x.....x...x..... S ....x.......x..x H x.x.x.x.x.x.x.x.
+b K x.....x...x..... S ....x.......x... H x.x.x.x.x.x.x.x.
+c K x.......x.x..... S ....x.......x..x H x.x.x.x.x.x.x.x.
+d K x.....xx..x....x S ....x....x..x.x. H ..x..........x..
+e K x.....xx..x..... S ....x....x..xxx. H ..x..........x..
+f K x....xx...x..... S ...x....x...x.xx H .x..............
+"""
+"""The home bar and the bars of #322, as the engine read them."""
+
+
+def named_bars(text: str) -> dict[str, dict[int, tuple[int, ...]]]:
+    bars: dict[str, dict[int, tuple[int, ...]]] = {}
+    for line in text.strip().splitlines():
+        name, _, kick, _, snare, _, hat = line.split()
+        bars[name] = {
+            note: tuple(s for s, c in enumerate(row) if c == "x")
+            for note, row in ((KICK, kick), (SNARE, snare), (HAT, hat))
+        }
+    return bars
+
+
+NAMED = {
+    **named_bars(AROUND_HOME),
+    "H": HALF,
+    "F": {KICK: (0, 6), SNARE: (4, 8, 9, 10), TOM: (11, 12, 13, 14, 15), HAT: (0, 2, 4, 6)},
+}
+"""`F`: bar `b` for two beats, then a fill from beat 3."""
+
+AROUND_BARS = "h" * 8 + "abbcaabbcaab" + "defdefde" + "hh"
+"""Eight bars of home, twelve of 8th-note hats, eight around home, home twice."""
+
+
+def bars_of(names: str) -> list[dict[int, tuple[int, ...]]]:
+    return [NAMED[name] for name in names]
+
+
+def test_the_bars_around_home_are_varied_until_home_again(folder: Path) -> None:
+    write_set(folder, AROUND_SET)
+    found = read_feels(Rig(folder), bars_of(AROUND_BARS))
+    assert [bar for bar, (varied, _) in enumerate(found) if varied] == list(range(8, 28))
+    assert [bar for bar, (_, held) in enumerate(found) if held] == list(range(9, 29))
+
+
+@pytest.mark.parametrize("settings", [{}, {"gate": "off"}])
+def test_the_variant_and_its_next_level_from_fills_while_varied(
+    folder: Path, settings: dict[str, Any]
+) -> None:
+    """The variant's start at the first phrase end after `varied` is held (bar 11), a
+    fill there sending nothing more; a fill at the end of the next phrase (bar 15, the
+    meter at 4) sends the variant's chorus."""
+    write_set(folder, AROUND_SET)
+    rig = Rig(folder, settings=settings)
+    names = AROUND_BARS[:11] + "F" + AROUND_BARS[12:15] + "F" + AROUND_BARS[16:]
+    play(rig, bars_of(names))
+    sent = [(tick // BAR, tick % BAR // STEP, note) for tick, _, note, _ in rig.on()]
+    assert sent == [(11, 1, 48), (15, 12, 49)]
+    assert rig.state()["at"] == ["around", "chorus"]
+
+
+def test_after_half_time_the_base_bar_is_home_again_at_once(folder: Path) -> None:
+    """Not found anew among the bars after the change, where it would be `e`."""
+    found = read_feels(Rig(folder), bars_of("h" * 8 + "HH" + "eee"))
+    assert [varied for varied, _ in found[8:]] == [False, False, False, False, True]
+
+
+def test_a_set_without_a_variant_for_varied_sends_the_same_starts(folder: Path) -> None:
+    """Fills, varied bars and moves; the starts as `play-set` sent them before #322."""
+    rig = Rig(folder, settings={"gate": "off"})
+    names = AROUND_BARS[:11] + "F" + AROUND_BARS[12:15] + "F" + AROUND_BARS[16:] + "HHHHhhhh"
+    play(rig, bars_of(names))
+    sent = [(tick // BAR, tick % BAR // STEP, note) for tick, _, note, _ in rig.on()]
+    assert sent == [(11, 12, 37), (15, 12, 36), (31, 12, 37), (35, 1, 39), (35, 12, 36)]

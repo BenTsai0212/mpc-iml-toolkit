@@ -394,18 +394,27 @@ def around_set(variants: list[dict[str, Any]] = AROUND) -> SetFile:
 @pytest.mark.parametrize(
     ("bars", "settings", "expected"),
     [
-        # varied in the last reading: the variant's start, and no fill at step 12
+        # the start of the variant at the bar line: no fill at step 12 in that bar
         ("hhhhhhvE", Settings(), [(6, 48)]),
+        ("hhhhhhvE", Settings(gate="off"), [(6, 48)]),
         ("hhhhhvvEvvvh", Settings(), [(6, 48)]),
-        # the variant, then home again; a fill counts once varied is not held (the band
-        # is still in `around` in bar 11, so the fill asks for its next level)
+        # at the variant while varied is held, a fill counts as before #320 (#322)
+        ("hhhhhhvEvvvE", Settings(), [(6, 48), (11, 49, "early")]),
+        ("hhhhhhvEvvvE", Settings(gate="off"), [(6, 48), (11, 49, "early")]),
+        # the gate: the meter is 4 before bar 11
+        ("hhhhhhvEvvvE", Settings(gate_bars=5), [(6, 48)]),
+        # the variant, then home again (the band is still in `around` in bar 11, so the
+        # fill asks for its next level)
         ("hhhhhhvEhhhE", Settings(gate="off"), [(6, 48), (10, 36), (11, 49, "early")]),
         # a fill while the feel is not varied counts as before
         ("hhhhhhhE", Settings(), [(7, 37, "early")]),
         ("hhhhhhvhhhhE", Settings(), [(6, 48), (10, 36)]),
+        # a fill counts on the way to the chorus (bar 7); the start of `around` at the
+        # chorus is returned at the line after bar 10, so no fill in bar 11
+        ("hhhhhhhEvvvE", Settings(gate="off"), [(7, 37, "early"), (10, 49)]),
     ],
 )
-def test_no_fill_while_varied(bars: str, settings: Settings, expected: list[Any]) -> None:
+def test_no_fill_going_into_varied(bars: str, settings: Settings, expected: list[Any]) -> None:
     assert play(bars, settings, around_set()) == expected
 
 
