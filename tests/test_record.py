@@ -33,7 +33,7 @@ class FakeDaw:
 
     def __init__(self) -> None:
         self.opened: str | None = None
-        self.callback: Callable[[bytes], None] | None = None
+        self.callback: Callable[[bytes, float], None] | None = None
         self.closed = False
         self.pending: list[list[bytes]] = []
         FakeDaw.made.append(self)
@@ -47,7 +47,7 @@ class FakeDaw:
     def open_virtual(self, name: str) -> None:
         self.opened = name
 
-    def set_callback(self, callback: Callable[[bytes], None]) -> None:
+    def set_callback(self, callback: Callable[[bytes, float], None]) -> None:
         self.callback = callback
 
     def close(self) -> None:
@@ -56,7 +56,7 @@ class FakeDaw:
     def deliver(self) -> None:
         if self.callback is not None and self.pending:
             for data in self.pending.pop(0):
-                self.callback(data)
+                self.callback(data, 0.0)
 
 
 class PadsWithDaw(FakeBackend):

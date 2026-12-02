@@ -135,7 +135,7 @@ def main(
         clock_input: ClockInput | None = None
         if args.clock or args.clock_port is not None:
 
-            def on_clock(data: bytes) -> None:
+            def on_clock(data: bytes, _delta: float) -> None:
                 if is_clock(data):
                     source.inject(data)
 

@@ -467,7 +467,7 @@ def run(
         if playing.is_set() and for_musician(line):
             musician.say(line)
 
-    def on_clock(message: bytes) -> None:
+    def on_clock(message: bytes, _delta: float) -> None:
         if message and message[0] in CLOCK_BYTES:
             tempo.feed(message, time.monotonic())
             for source in list(sources):

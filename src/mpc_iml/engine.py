@@ -1183,12 +1183,13 @@ class Engine:
                 return None
         return time.monotonic() - self._t0
 
-    def _on_clock_message(self, data: bytes) -> None:
-        """One message from the clock input (on its thread)."""
+    def _on_clock_message(self, data: bytes, delta: float) -> None:
+        """One message from the clock input (on its thread), with the time the MIDI
+        library reports for it; that time only goes to the take (#316)."""
         t = self._clock_now()
         if t is not None and self._clock is not None:
             if self._take_out is not None:
-                self._take_out.clock(data, t)
+                self._take_out.clock(data, t, delta)
             self._clock_changed(self._clock.feed(data, t), t)
 
     def _clock_changed(self, state: ClockState, t: float) -> None:
@@ -1338,7 +1339,8 @@ def add_engine_options(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "--takes",
         help="keep this run as a take in this folder (created if missing): everything the"
-        " engine read and logged (#314)",
+        " engine read and logged (#314), and with a clock input each clock message's"
+        " own time stamp (#316)",
     )
 
 
@@ -1422,21 +1424,27 @@ def run(args: argparse.Namespace, on_started: Callable[["Engine"], None] | None 
     if takes is None:
         return _serve(engine, args, on_started)
     try:
-        take = Take(takes, started)
+        take = Take(takes, started, clock=args.clock or args.clock_port is not None)
     except OSError as error:
         print(f"error: cannot keep a take in {takes}: {error}", file=sys.stderr)
         engine.close()
         return 1
     engine.keep_take(take)
-    print(f"Take: {take.events_path} and {take.log_path}")
+    if take.clock_path is None:
+        print(f"Take: {take.events_path} and {take.log_path}")
+    else:
+        print(f"Take: {take.events_path}, {take.log_path} and {take.clock_path}")
     try:
         with take.capturing():
             return _serve(engine, args, on_started)
     finally:
         take.close()
+        clock = (
+            "" if take.clock_path is None else f", {take.stamp_count} lines in {take.clock_path}"
+        )
         print(
             f"Take: {take.event_count} events in {take.events_path},"
-            f" {take.line_count} lines in {take.log_path}"
+            f" {take.line_count} lines in {take.log_path}{clock}"
         )
 
 

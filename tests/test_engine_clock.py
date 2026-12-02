@@ -38,7 +38,7 @@ class FakeClockBackend:
 
     def __init__(self) -> None:
         self.opened: str | None = None
-        self.callback: Callable[[bytes], None] | None = None
+        self.callback: Callable[[bytes, float], None] | None = None
         self.closed = False
         FakeClockBackend.made.append(self)
 
@@ -51,15 +51,16 @@ class FakeClockBackend:
     def open_virtual(self, name: str) -> None:
         self.opened = name
 
-    def set_callback(self, callback: Callable[[bytes], None]) -> None:
+    def set_callback(self, callback: Callable[[bytes, float], None]) -> None:
         self.callback = callback
 
     def close(self) -> None:
         self.closed = True
 
-    def send(self, data: bytes) -> None:
+    def send(self, data: bytes, delta: float = 0.0) -> None:
+        """Send `data`; `delta` is the time the MIDI library reports for it."""
         assert self.callback is not None
-        self.callback(data)
+        self.callback(data, delta)
 
 
 @pytest.fixture(autouse=True)
