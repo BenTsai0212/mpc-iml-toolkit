@@ -58,6 +58,23 @@ its hits from their steps (`offset_ms`: the circular mean in ms, negative is ear
 home (`what_was_read`). A feel that is varied ends with `, varied` in the log line and
 with 1 in the state replies (#320).
 
+**What a screen shows** (#328, RFC 0007 step 5). After `moves`, the state replies give
+the map of the chosen set, so that a front end does not read set files: `set-title`,
+`tempo`, `channel`, `levels` (from the lowest), `break` (`-` without one), `variants`
+(three arguments for each, in file order: name, title and move, `-` for home) and
+`starts` (the notes in the order of `SetFile.cells()`); each is `-` with no set chosen.
+Then what is being played: `bar` (the bar being played, from 0, while the clock runs),
+`now` (the hits placed so far in that bar, pads 1 to 14 by the roles in use, written as
+`read` is), `home-bar` (the home bar once it is found), `away` (the `distance` of the
+bar last read from the base bar it was read against), `hits` (its number of hits, as
+given to the map) and `hears` (`hears`: what the band takes the drums for, and how
+sure, 0 to 2); each is `-` (`hears` `- 0`) when there is nothing to give. The state is
+sent again at every bar line and at an early step as before, and after every pad hit
+that changes `now` (`ClockAccess.on_hit`); a hit with the role `other`, on pad 15 or 16,
+or while the clock does not run sends nothing. A hit placed on step 0 of the next bar
+(played just before the bar line, or moved there by `shift-ms`) is in `now` of that bar,
+so the `read` of a bar has the hits `now` showed for it.
+
 **Shift.** The control `shift-ms` (a whole number, `SHIFT_MS` -100 to 100, default 0)
 places every pad hit on the grid as if it had arrived that many ms later
 (`ClockAccess.shift_ms`), for a musician who plays ahead by the latency of the sound
@@ -112,6 +129,7 @@ import sys
 import threading
 from collections.abc import Callable, Sequence
 from pathlib import Path
+from typing import NamedTuple
 
 from mpc_iml import __version__
 from mpc_iml.clock import SIXTEENTHS, BarStart, ClockAccess, GridHit, StepStart
@@ -123,7 +141,15 @@ from mpc_iml.grooves.early import EARLY_STEP, cut, leaving
 from mpc_iml.grooves.feel import Feel, distance, feel, moves, weight
 from mpc_iml.presets import ControlHandler, Preset
 from mpc_iml.setmap import PHRASE, Map, Reading, Settings, Step, status
-from mpc_iml.sets import FILL_MORE, SETTINGS, SetFile, home_text, read_set, settings_text
+from mpc_iml.sets import (
+    FILL_MORE,
+    SETTINGS,
+    SetFile,
+    Variant,
+    home_text,
+    read_set,
+    settings_text,
+)
 
 __all__ = [
     "BASE_BARS",
@@ -144,6 +170,7 @@ __all__ = [
     "base_bar",
     "busier",
     "feel_text",
+    "hears",
     "held_feel",
     "held_part",
     "hold",
@@ -356,6 +383,52 @@ def _feel_args(f: Feel | None) -> list[int | float | str]:
     return [f.time, int(f.four_on_floor), f.hats, _weight(f), int(f.varied)]
 
 
+def _points(set_file: SetFile, home: Feel, f: Feel) -> Variant:
+    """The variant the map would go to for `f`: the first, in file order, whose move is
+    in `moves(home, f)`, else home."""
+    found = moves(home, f)
+    return next(
+        (v for v in set_file.variants if v.move is not None and v.move in found), set_file.home
+    )
+
+
+def hears(read: Feel | None, held: Feel | None, map_: Map, step: Step | None) -> tuple[str, int]:
+    """What the band takes the drums for, and how sure (0 to 2), from the feel of the
+    bar last read (`read`), the feel that is held, the map and its last step (#328). The
+    first rule that applies: `fill 2` while a start from `Map.early` is in that bar;
+    `listening 1` (or 0 when that bar's `time` is `other` or no bar was read) while no
+    feel is held; `sparse 2` when the last step goes somewhere for a sparse bar; the
+    place the bar last read points at, `1`, when it is another variant than the held
+    feel points at (a bar that is not varied and whose `time` is `other` points
+    nowhere); else the place the held feel points at, `2`. A place is the move of the
+    variant, or `home`."""
+    if step is not None and step.early and step.start is not None:
+        return ("fill", 2)
+    home = map_.home
+    if held is None or home is None:
+        return ("listening", int(read is not None and read.time != "other"))
+    if step is not None and step.why == "sparse":
+        return ("sparse", 2)
+    there = _points(map_.set, home, held)
+    if read is not None and (read.varied or read.time != "other"):
+        heard = _points(map_.set, home, read)
+        if heard != there:
+            return (heard.move or "home", 1)
+    return (there.move or "home", 2)
+
+
+class _Read(NamedTuple):
+    """The bar last read."""
+
+    pattern: Pattern
+    feel: Feel
+    offset: float | None
+    """ms (`offset_ms`)."""
+    away: int | None
+    """Its `distance` from the base bar it was read against, `None` without one."""
+    hits: int
+
+
 class PlaySet:
     """The state of the preset (module docstring); every method may be called from
     any thread."""
@@ -393,8 +466,10 @@ class PlaySet:
         """The bar last read and the groove held in it."""
         self.roles: list[str] = list(DEFAULT_ROLES)
         """The roles in use, pads 1 to 16."""
-        self._read: tuple[Pattern, Feel, float | None] | None = None
-        """The pattern, feel and offset (ms) of the bar last read."""
+        self._read: _Read | None = None
+        """The bar last read."""
+        self._now: list[GridHit] = []
+        """The hits (pads 1 to 14, not `other`) placed in the bar being played or later."""
 
     def controls(self) -> dict[str, ControlHandler]:
         """The preset controls (`/mpciml/preset/play-set/<name>`)."""
@@ -415,6 +490,7 @@ class PlaySet:
             access.shift_ms = float(self.shift_ms)
         access.on_bar(self.on_bar)
         access.on_step(self.on_step, EARLY_STEP)
+        access.on_hit(self.on_hit)
         if access.scheduler is None:
             self._log(NEEDS_CLOCK)
 
@@ -582,8 +658,40 @@ class PlaySet:
         self._groove = None
         self._read = None
 
+    def on_hit(self, hit: GridHit) -> None:
+        """A pad hit placed on the grid: in `now` (module docstring)."""
+        with self._lock:
+            changed = self._on_hit(hit)
+        if changed and self._access is not None:
+            self._access.report()
+
+    def _on_hit(self, hit: GridHit) -> bool:
+        """Keep `hit` for `now`; `True` when `now` changed."""
+        if hit.pad in CONTROL_PADS or not 0 <= hit.pad < len(self.roles):
+            return False
+        if self.roles[hit.pad] == "other":
+            return False
+        before = self._now_rows()
+        self._now.append(hit)
+        return self._now_rows() != before
+
+    def _playing(self) -> int | None:
+        """The bar being played, `None` while the clock does not run."""
+        if self._access is None:
+            return None
+        state = self._access.state()
+        return state.bar if state.status == "running" and state.tick >= 0 else None
+
+    def _now_rows(self) -> tuple[str, str, str] | None:
+        bar = self._playing()
+        if bar is None:
+            return None
+        return rows(pattern([h for h in self._now if h.bar == bar], self.roles))
+
     def on_bar(self, start: BarStart) -> None:
         with self._lock:
+            # a hit before the first tick after Start is not placed on the grid
+            self._now = [h for h in self._now if h.bar == start.bar and start.bar > 0]
             changed = self._on_bar(start)
         if changed and self._access is not None:
             self._access.report()
@@ -605,7 +713,8 @@ class PlaySet:
         decision = self._tracker.observe(bar, p)
         self._groove = (bar, decision.groove) if decision.groove is not None else None
         bar_feel = feel(p, weight(h.velocity for h in hits), self._base)
-        self._read = (p, bar_feel, offset_ms(hits))
+        away = distance(p, self._base) if self._base is not None else None
+        self._read = _Read(p, bar_feel, offset_ms(hits), away, len(hits))
         self._hold(p, bar_feel, hits)
         step = self._map.bar(Reading(bar, decision, self._held, len(hits)))
         self._step = step
@@ -623,10 +732,10 @@ class PlaySet:
         """The bar last read, its feel, the feel that is held and the moves from home,
         for the log line of a bar."""
         with self._lock:
-            read = " ".join(rows(self._read[0])) if self._read is not None else "-"
-            offset = offset_text(self._read[2]) if self._read is not None else "-"
+            read = " ".join(rows(self._read.pattern)) if self._read is not None else "-"
+            offset = offset_text(self._read.offset) if self._read is not None else "-"
             offset += " ms" if offset != "-" else ""
-            bar_feel = feel_text(self._read[1]) if self._read is not None else "-"
+            bar_feel = feel_text(self._read.feel) if self._read is not None else "-"
             found = " ".join(self._moves()) or "-"
             return (
                 f"read {read}; offset {offset}; feel {bar_feel};"
@@ -723,16 +832,55 @@ class PlaySet:
             replies += [("shift-ms", [self.shift_ms]), ("fill-more", [self.fill_more])]
             replies += [
                 ("roles", list(self.roles)),
-                ("read", list(rows(self._read[0])) if self._read is not None else ["-"]),
-                ("offset", [_offset_arg(self._read[2] if self._read is not None else None)]),
-                ("feel", _feel_args(self._read[1] if self._read is not None else None)),
+                ("read", list(rows(self._read.pattern)) if self._read is not None else ["-"]),
+                ("offset", [_offset_arg(self._read.offset if self._read is not None else None)]),
+                ("feel", _feel_args(self._read.feel if self._read is not None else None)),
                 ("held", _feel_args(self._held)),
                 ("moves", list(self._moves()) or ["-"]),
             ]
-            return replies
+            return replies + _map_replies(self.set) + self._playing_replies()
+
+    def _playing_replies(self) -> list[tuple[str, ReplyArgs]]:
+        """`bar`, `now`, `home-bar`, `away`, `hits` and `hears` (module docstring)."""
+        bar = self._playing()
+        now = self._now_rows()
+        read = self._read
+        away = read.away if read is not None and read.away is not None else "-"
+        what: tuple[str, int] = ("-", 0)
+        if self._map is not None and bar is not None:
+            what = hears(read.feel if read is not None else None, self._held, self._map, self._step)
+        return [
+            ("bar", [bar if bar is not None else "-"]),
+            ("now", list(now) if now is not None else ["-"]),
+            ("home-bar", list(rows(self._home)) if self._home is not None else ["-"]),
+            ("away", [away]),
+            ("hits", [read.hits if read is not None else "-"]),
+            ("hears", list(what)),
+        ]
 
     def _clock_on(self) -> bool:
         return self._access is not None and self._access.scheduler is not None
+
+
+def _map_replies(set_file: SetFile | None) -> list[tuple[str, ReplyArgs]]:
+    """The map of `set_file` (module docstring); each `-` for `None`."""
+    names = ("set-title", "tempo", "channel", "levels", "break", "variants", "starts")
+    if set_file is None:
+        return [(name, ["-"]) for name in names]
+    tempo = set_file.tempo
+    variants: ReplyArgs = []
+    for v in set_file.variants:
+        variants += [v.name, v.title, v.move or "-"]
+    values: list[ReplyArgs] = [
+        [set_file.title],
+        [int(tempo) if float(tempo).is_integer() else tempo],
+        [set_file.channel],
+        list(set_file.levels),
+        [set_file.break_ or "-"],
+        variants,
+        [c.note for c in set_file.cells()],
+    ]
+    return list(zip(names, values, strict=True))
 
 
 def _offset_arg(ms: float | None) -> int | str:

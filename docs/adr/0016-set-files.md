@@ -425,3 +425,45 @@ so, and the map does not guess it from the first bars.
   settings.
 - **Not here.** A control that names home again while the clock runs; a varied variant
   for a variant other than home; a built-in set with the field.
+
+### Amendment: what a screen shows (#328)
+
+Step 5 of RFC 0007 is a screen. The state replies of `play-set` said where the band is
+and what was read, but not the map of the set, the bar being played, the drums of that
+bar as they are played, or the home bar, and a front end would have had to work out
+again how far a bar is from home and what the band takes it for. The engine says these
+now, from the code that decides them, and a front end only shows them. They are preset
+state under ADR 0009, so the protocol version stays.
+
+State replies gain, after `moves`, in this order:
+
+- The map of the chosen set (each `-` with no set chosen; they change only when a set
+  is chosen or the data folder is read again): `set-title <title>`, `tempo <bpm>`,
+  `channel <n>`, `levels <name…>` (from the lowest), `break <name>` (`-` without one),
+  `variants <name> <title> <move> …` (three arguments for each variant in file order;
+  the move of home is `-`) and `starts <note…>` (in the order of `SetFile.cells()`).
+- What is being played: `bar <n>` (the bar being played, from 0, while the clock runs),
+  `now <K row> <S row> <H row>` (the hits placed so far in that bar, pads 1 to 14 by
+  the roles in use, as `read`; while the clock runs), `home-bar <K row> <S row> <H row>`
+  (the home bar of #322 once it is found), `away <n>` (the `distance` of the bar last
+  read from the base bar it was read against), `hits <n>` (the hits of the bar last
+  read, as given to the map) and `hears <what> <sure>`; each `-` when there is nothing
+  to give (`hears` `- 0`).
+
+`hears` is a pure function of the feel of the bar last read, the feel that is held, the
+map and its last step. A feel points at the first variant in file order whose move is
+in `moves(home, feel)`, else home. The first rule that applies: `fill 2` while a start
+from `Map.early` is in the bar; `listening 1` (0 when that bar's `time` is `other`)
+while no feel is held; `sparse 2` when the last step goes somewhere for a sparse bar;
+the place the bar last read points at with `1`, when it is another variant than the
+held feel points at (a bar that is not varied and whose `time` is `other` points
+nowhere); else the place the held feel points at with `2`. A place is the move of the
+variant, or `home`, so a front end finds the variant in `variants` by its move. Words
+for a person ("Half-time?") are the front end's.
+
+The state is sent again after every pad hit that changes `now` (`ClockAccess.on_hit`),
+besides every bar line and early step. A hit with the role `other`, on pad 15 or 16, or
+while the clock does not run sends nothing. A hit played just before a bar line, which
+the grid places on step 0 of the next bar, is in `now` of that bar, and `shift-ms`
+applies to `now` as to `read`. What `play-set` reads, holds, sends to the DAW and logs
+does not change.
