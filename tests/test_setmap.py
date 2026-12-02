@@ -435,3 +435,32 @@ def test_the_variants_of_skeleton_moves_come_first() -> None:
             m.bar(Reading(bar, Decision(bar, groove=1), feels[t], 8)) for bar, t in enumerate("hhw")
         ]
         assert steps[-1].start is not None and steps[-1].start.note == note
+
+
+# The time of home in the set file (#326)
+
+HOME_NORMAL = {"home": {"time": "normal"}}
+
+
+@pytest.mark.parametrize(
+    ("bars", "with_field", "without_field"),
+    [
+        # drums that begin in half-time: half-time is already a move
+        ("HHHHHHHH", [(2, 40)], []),
+        ("HHHHhhhhHHHH", [(2, 40), (6, 36), (10, 40)], []),
+        # drums that begin with the home groove: the same starts
+        ("hhhhhhhEhhhhHHHHhhhh", [(7, 37, "early"), (14, 41), (18, 37)], None),
+        ("hhhhFFFFhhhh", [(6, 44), (10, 36)], None),
+    ],
+)
+def test_a_set_that_names_home(
+    bars: str, with_field: list[Any], without_field: list[Any] | None
+) -> None:
+    assert play(bars, found=make_set(**HOME_NORMAL)) == with_field
+    assert play(bars) == (with_field if without_field is None else without_field)
+
+
+def test_home_keeps_the_hats_and_weight_of_the_first_feel() -> None:
+    m = Map(make_set(**HOME_NORMAL))
+    m.bar(Reading(0, Decision(0, groove=1), Feel("half", True, "16ths", 90.0), 8))
+    assert m.home == Feel("normal", False, "16ths", 90.0)

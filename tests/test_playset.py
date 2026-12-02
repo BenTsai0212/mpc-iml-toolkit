@@ -1176,3 +1176,68 @@ def test_settings_in_the_file_send_the_same_starts_as_the_controls(tmp_path: Pat
     without = Rig(tmp_path)
     play_sparse(without)
     assert [note for _, _, note, _ in without.on()] == [37]
+
+
+# The time of home in the set file (#326)
+
+HOME_NORMAL = {"home": {"time": "normal"}}
+HALF_B = {KICK: (0, 6), SNARE: (8,), HAT: (0, 2, 4, 6, 8, 10, 12, 14)}
+"""Half-time, two steps from `HALF`."""
+
+
+def starts_of(rig: Rig) -> list[tuple[int, int, int]]:
+    """(bar, step, note) of every start sent."""
+    return [(tick // BAR, tick % BAR // STEP, note) for tick, _, note, _ in rig.on()]
+
+
+def test_a_set_that_names_home_moves_from_drums_that_begin_elsewhere(folder: Path) -> None:
+    """One bar of home, then half-time: the start of `slow` in bar 3, the first phrase
+    end after half-time is held (bar 2); home again from bar 8 sends home's start, and
+    half-time again `slow`'s. Without the field half-time is home and nothing is sent."""
+    bars = [HOME] + [HALF] * 7 + [HOME] * 4 + [HALF] * 4
+    write_set(folder, {**SET, **HOME_NORMAL})
+    rig = Rig(folder)
+    assert rig.log == ["play-set: set 'test-set' plays from home normal"]
+    play(rig, bars)
+    assert starts_of(rig) == [(3, 1, 38), (11, 1, 36), (15, 1, 38)]
+    write_set(folder)
+    without = Rig(folder)
+    play(without, bars)
+    assert without.on() == []
+
+
+def test_a_set_that_names_home_finds_the_home_bar_in_its_time(folder: Path) -> None:
+    """Half-time bars in turn, then the home bar three times and bars around it: no
+    half-time bar is varied, the home bar is the normal bar, and the bars around it are
+    varied; `varied` is held at bar 12, so the variant's start is sent in bar 15.
+    Without the field the home bar is found among the half-time bars."""
+    bars = [HALF, HALF_B] * 4 + bars_of("hhh" + "defdefde")
+    write_set(folder, {**AROUND_SET, **HOME_NORMAL})
+    found = read_feels(Rig(folder), bars)
+    assert [bar for bar, (varied, _) in enumerate(found) if varied] == list(range(11, 19))
+    rig = Rig(folder, settings={"fill-more": 8})
+    play(rig, bars)
+    assert starts_of(rig) == [(15, 1, 48)]
+    write_set(folder, AROUND_SET)
+    found = read_feels(Rig(folder), bars)
+    assert [bar for bar, (varied, _) in enumerate(found) if varied] == [4, 6]
+
+
+def test_drums_that_begin_with_home_send_the_same_starts_with_the_field(folder: Path) -> None:
+    bars = [HOME] * 7 + [FILL] + [HOME] * 3 + [HALF] * 6 + [HOME] * 6
+    write_set(folder)
+    without = Rig(folder)
+    play(without, bars)
+    write_set(folder, {**SET, **HOME_NORMAL})
+    named = Rig(folder)
+    play(named, bars)
+    assert named.on() == without.on()
+    assert [note for _, _, note, _ in named.on()] == [37, 36, 38, 36]
+
+
+def test_a_set_whose_variant_home_can_never_reach_is_skipped(tmp_path: Path) -> None:
+    write_set(tmp_path)
+    write_set(tmp_path, {**SET, "name": "bad", "home": {"time": "half"}})
+    rig = Rig(tmp_path)
+    assert rig.state()["sets"] == ["test-set"] and rig.state()["skipped"] == [1]
+    assert any("variants[1]: 'slow' can never be reached" in line for line in rig.log)

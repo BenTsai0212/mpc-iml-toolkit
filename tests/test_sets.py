@@ -447,3 +447,98 @@ def test_line_and_check_print_the_settings_of_a_set_that_names_them(
     bad.write_text(json.dumps(changed(name="bad", settings={"down": "up"})), encoding="utf-8")
     assert main(["check", str(bad)]) == 1
     assert "settings.down: 'up' is refused" in capsys.readouterr().err
+
+
+# The time of home (#326)
+
+
+def test_home_names_the_time_of_home() -> None:
+    found = parse_set(changed(home={"time": "normal"}))
+    assert (found.home_time, found.home_four_on_floor) == ("normal", False)
+    found = parse_set(changed(home={"time": "double", "four-on-the-floor": False}))
+    assert (found.home_time, found.home_four_on_floor) == ("double", False)
+    club = [{"name": "home"}, {"name": "slow", "move": "half-time"}]
+    starts = {k: v for k, v in SET["starts"].items() if k != "club"}
+    found = parse_set(
+        changed(home={"time": "normal", "four-on-the-floor": True}, variants=club, starts=starts)
+    )
+    assert (found.home_time, found.home_four_on_floor) == ("normal", True)
+    without = parse_set(SET)
+    assert (without.home_time, without.home_four_on_floor) == (None, False)
+
+
+@pytest.mark.parametrize(
+    ("home", "words"),
+    [
+        ("normal", ("home must be an object", "'normal'")),
+        ({}, ("home.time is required", "normal, half, double")),
+        ({"time": "other"}, ("home.time: 'other' is not a time", "normal, half, double")),
+        ({"time": "slow"}, ("home.time: 'slow' is not a time",)),
+        ({"time": 1}, ("home.time: 1 is not a time",)),
+        ({"time": "normal", "swing": 1}, ("home: unknown field 'swing'", "four-on-the-floor")),
+        (
+            {"time": "normal", "four-on-the-floor": "yes"},
+            ("home.four-on-the-floor must be true or false, got 'yes'",),
+        ),
+        (
+            {"time": "normal", "four-on-the-floor": 1},
+            ("home.four-on-the-floor must be true or false, got 1",),
+        ),
+    ],
+)
+def test_a_wrong_home_is_refused(home: Any, words: tuple[str, ...]) -> None:
+    refused(changed(home=home), *words)
+
+
+@pytest.mark.parametrize(
+    ("home", "variants", "words"),
+    [
+        (
+            {"time": "half"},
+            [{"name": "home"}, {"name": "slow", "move": "half-time"}],
+            ("variants[1]: 'slow' can never be reached", "'half-time'", "home's time is half"),
+        ),
+        (
+            {"time": "double"},
+            [{"name": "home"}, {"name": "slow", "move": "double-time"}],
+            ("variants[1]: 'slow' can never be reached", "'double-time'", "home's time is double"),
+        ),
+        (
+            {"time": "normal", "four-on-the-floor": True},
+            [{"name": "home"}, {"name": "slow", "move": "four-on-the-floor"}],
+            ("variants[1]: 'slow'", "'four-on-the-floor'", "home is four on the floor"),
+        ),
+    ],
+)
+def test_a_variant_that_home_can_never_reach_is_refused(
+    home: dict[str, Any], variants: list[dict[str, Any]], words: tuple[str, ...]
+) -> None:
+    starts = {"home": SET["starts"]["home"], "slow": SET["starts"]["slow"]}
+    refused(changed(home=home, variants=variants, starts=starts), *words)
+
+
+def test_line_and_check_print_the_home_of_a_set_that_names_it(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    named = changed(home={"time": "normal"}, roles={"kick": [1]})
+    assert line(parse_set(named)).endswith("90 BPM; home normal; roles kick 1, snare -, hat -")
+    variants = [{"name": "home"}, {"name": "slow", "move": "half-time"}]
+    starts = {"home": SET["starts"]["home"], "slow": SET["starts"]["slow"]}
+    floor = changed(
+        home={"time": "half", "four-on-the-floor": True},
+        variants=[*variants[:1], {"name": "slow", "move": "double-time"}],
+        starts=starts,
+    )
+    assert line(parse_set(floor)).endswith("90 BPM; home half, four on the floor")
+    assert "; home " not in line(parse_set(SET))
+    path = tmp_path / "test-set.json"
+    path.write_text(json.dumps(named), encoding="utf-8")
+    assert main(["check", str(path)]) == 0
+    assert "; home normal; roles" in capsys.readouterr().out
+    bad = tmp_path / "bad.json"
+    bad.write_text(
+        json.dumps(changed(name="bad", home={"time": "half"}, variants=variants, starts=starts)),
+        encoding="utf-8",
+    )
+    assert main(["check", str(bad)]) == 1
+    assert "variants[1]: 'slow' can never be reached" in capsys.readouterr().err

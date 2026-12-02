@@ -46,7 +46,10 @@ pattern, does not replace it). The `time` and `four_on_floor` held when it was f
 are home's: while the ones held differ from them there is no base bar (no bar is
 varied), and when they are home's again the base bar is the home bar at once. A bar is
 read against the base bar kept before it, so its `time` and `four_on_floor` are
-compared with the ones that are held.
+compared with the ones that are held. When the set file names `home` (#326), home's
+`time` and `four_on_floor` are the file's: the home bar is looked for only among bars
+read while the ones held are the file's, bars read while they differ are not kept for
+it, and until it is found there is no base bar (no bar is varied).
 
 **What was read.** The log line of every bar line, and the state replies, also give
 the pattern of the bar that ended (`K`, `S` and `H` rows of 16 steps), the offset of
@@ -80,7 +83,8 @@ new setting makes the map new.
 read again while it is chosen) gives each setting a set file may name (every field of
 `setmap.Settings`, and `fill-more`) the file's value (`SetFile.settings`), or its
 default when the file does not name it, and logs one line that names them when the
-file has `settings`. So a setting sent as a control before the set was chosen is
+file has `settings`, and one that names its home when the file has `home` (#326).
+So a setting sent as a control before the set was chosen is
 replaced. `shift-ms` is left as it is: it belongs to the machine, not to the set. A
 control sent after that changes the setting until the set is chosen again or the data
 folder is read again, as `role` does for the roles.
@@ -119,7 +123,7 @@ from mpc_iml.grooves.early import EARLY_STEP, cut, leaving
 from mpc_iml.grooves.feel import Feel, distance, feel, moves, weight
 from mpc_iml.presets import ControlHandler, Preset
 from mpc_iml.setmap import PHRASE, Map, Reading, Settings, Step, status
-from mpc_iml.sets import FILL_MORE, SETTINGS, SetFile, read_set, settings_text
+from mpc_iml.sets import FILL_MORE, SETTINGS, SetFile, home_text, read_set, settings_text
 
 __all__ = [
     "BASE_BARS",
@@ -557,6 +561,9 @@ class PlaySet:
             if found.named_settings:
                 text = settings_text(found.settings)
                 self._log(f"{NAME}: set {found.name!r} plays with settings {text}")
+            home = home_text(found)
+            if home is not None:
+                self._log(f"{NAME}: set {found.name!r} plays from home {home}")
         self._new()
 
     def _new(self) -> None:
@@ -677,10 +684,18 @@ class PlaySet:
         if self._home is None:
             if skeleton != self._skeleton:
                 self._skeleton, self._bars = skeleton, []
-            self._bars = [*self._bars, (p, bar_feel)][-BASE_BARS:]
-            self._home = base_bar(self._bars, *skeleton)
+            named = self.set is not None and self.set.home_time is not None
+            if not named or skeleton == self._file_home():
+                self._bars = [*self._bars, (p, bar_feel)][-BASE_BARS:]
+                self._home = base_bar(self._bars, *skeleton)
         # once the home bar is found, `_skeleton` is home's
         self._base = self._home if skeleton == self._skeleton else None
+
+    def _file_home(self) -> tuple[str | None, bool | None]:
+        """Home's `time` and `four_on_floor` as the set file names them (#326)."""
+        if self.set is None:
+            return (None, None)
+        return (self.set.home_time, self.set.home_four_on_floor)
 
     def state(self) -> list[tuple[str, ReplyArgs]]:
         """The state replies (ADR 0009)."""

@@ -11,7 +11,14 @@ level; a start is only ever sent for a cell of the set (`sets.Cell`). A groove i
 **held** in a bar when the decision names a groove (`Decision.groove`), fills
 included: the groove stays through a fill.
 
-1. **Home.** The feel of the first reading with a feel is home.
+1. **Home.** The feel of the first reading with a feel is home. When the set file
+   names `home` (#326), home's `time` and `four_on_floor` are the file's from the
+   clock start on, and only its `hats` and `weight` are those of the first reading
+   with a feel. So when the drums begin with the home groove, home is the same as
+   without the field; when they begin with something else, for example half-time on a
+   set whose home is `normal`, the first feel that is held is already a move
+   (`half-time`), its variant is reached by the rules below, and the home groove after
+   it leads back to home.
 2. **Variant.** When a reading has a feel, the target variant is the first variant,
    in the order of the file, whose move is in `moves(home, feel)`; home when there is
    none. With `half_time` `level`, `half-time` is left out here. With no feel the
@@ -252,7 +259,7 @@ class Map:
         feel = reading.feel
         if feel is not None:
             if self.home is None:
-                self.home = feel
+                self.home = self._home(feel)
             found = moves(self.home, feel)
             self._target = self._variant_for(found)
             if self.settings.half_time == "level":
@@ -285,6 +292,13 @@ class Map:
             if request is not None:
                 request.bar = reading.bar
                 self._ask(request)
+
+    def _home(self, feel: Feel) -> Feel:
+        """Home from the first feel: the file's `time` and `four_on_floor` when it
+        names `home` (rule 1)."""
+        if self.set.home_time is None:
+            return feel
+        return Feel(self.set.home_time, self.set.home_four_on_floor, feel.hats, feel.weight)
 
     def _variant_for(self, found: tuple[str, ...]) -> str:
         for v in self.set.variants:
