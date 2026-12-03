@@ -72,14 +72,34 @@ def test_each_line_of_the_band_hears(hears: list[Any], say: str) -> None:
     assert found["sure"] == hears[1]
 
 
-def test_the_words_of_hears() -> None:
-    assert shown(hears=["home", 2])["hears"]["say"] == "On your groove"
-    assert shown(hears=["home", 1])["hears"]["say"] == "Coming back?"
-    assert shown(hears=["varied", 2])["hears"]["say"] == "Playing around"
-    assert shown(hears=["varied", 1])["hears"]["say"] == "Starting to play?"
-    assert shown(hears=["fill", 2])["hears"]["say"] == "Fill"
-    assert shown(hears=["sparse", 2])["hears"]["say"] == "Loosening up"
-    assert shown(hears=["listening", 0])["hears"]["say"] == "Listening"
+@pytest.mark.parametrize(
+    ("hears", "say", "sub"),
+    [
+        (["home", 2], "On your groove", "the band stays with you"),
+        (["home", 1], "Coming back?", "that bar was your groove again · one more bar"),
+        (["varied", 2], "Playing around", "same backbeat, away from your groove"),
+        (["varied", 1], "Starting to play?", "one bar away from your groove · one more bar"),
+        (["half-time", 2], "Half-time", "the snare sits on beat 3"),
+        (["half-time", 1], "Half-time?", "snare moved to beat 3 · one more bar"),
+        (["four-on-the-floor", 2], "Four on the floor", "a kick on every beat"),
+        (["four-on-the-floor", 1], "Four on the floor?", "kick on every beat · one more bar"),
+        (["double-time", 2], "Double-time", "the band goes with it"),
+        (["double-time", 1], "Double-time?", "one more bar"),
+        (["fill", 2], "Fill", "the end of your phrase left the groove"),
+        (["sparse", 2], "Loosening up", "fewer hits, more space"),
+        (["listening", 1], "Listening", "play your groove twice and the band has it"),
+        (["listening", 0], "Listening", "play your groove twice and the band has it"),
+    ],
+)
+def test_the_words_of_hears(hears: list[Any], say: str, sub: str) -> None:
+    found = shown(hears=hears)["hears"]
+    assert (found["say"], found["sub"]) == (say, sub)
+
+
+def test_the_words_beside_the_lights() -> None:
+    assert shown(hears=["home", 2])["hears"]["sure_text"] == "sure"
+    assert shown(hears=["home", 1])["hears"]["sure_text"] == "heard once"
+    assert shown(hears=["listening", 0])["hears"]["sure_text"] == ""
 
 
 def test_every_move_has_words() -> None:
@@ -300,6 +320,8 @@ def test_the_engine_does_not_answer() -> None:
     assert found["mode"] == "offline"
     assert found["notice"]["title"] == "Engine not answering"
     assert found["map"] is None
+    assert found["meters"]["hold"] == {"value": 0, "of": 8, "full": False}
+    assert view(replies(meter=[8, 1]), History(), False)["meters"]["hold"]["value"] == 0
 
 
 def test_another_preset_is_loaded() -> None:
@@ -329,6 +351,14 @@ def test_the_clock_is_not_running() -> None:
     assert found["set"] == "Test set"
     assert not any(s["hit"] or s["home"] for r in found["drums"]["rows"] for s in r["steps"])
     assert found["bar"] is None
+
+
+def test_hold_is_empty_while_the_clock_is_stopped() -> None:
+    found = shown(bar=["-"], now=["-"], meter=[8, 1])
+    assert found["meters"]["hold"] == {"value": 0, "of": 8, "full": False}
+    assert (found["map"]["meter"], found["map"]["full"]) == (0, False)
+    playing = shown(meter=[8, 1])
+    assert playing["meters"]["hold"] == {"value": 8, "of": 8, "full": True}
 
 
 def test_playing_has_no_notice() -> None:

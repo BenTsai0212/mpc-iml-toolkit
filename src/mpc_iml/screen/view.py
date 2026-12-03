@@ -22,6 +22,7 @@ __all__ = [
     "MODES",
     "MOVE_WORDS",
     "PRESET",
+    "SURE",
     "TAKE_BARS",
     "History",
     "Replies",
@@ -58,16 +59,23 @@ MOVE_WORDS = {
 """The words of every move of `grooves.feel.MOVES`."""
 
 HEARS = {
-    ("home", 2): ("On your groove", "your groove, held"),
-    ("home", 1): ("Coming back?", "one bar of your groove"),
-    ("varied", 2): ("Playing around", "around your groove, held"),
-    ("varied", 1): ("Starting to play?", "one bar off your groove"),
-    ("fill", 2): ("Fill", "in the last bar of the phrase"),
-    ("sparse", 2): ("Loosening up", "few hits: one level down"),
-    ("listening", 1): ("Listening", "waiting for two bars that agree"),
-    ("listening", 0): ("Listening", "no groove yet"),
+    ("home", 2): ("On your groove", "the band stays with you"),
+    ("home", 1): ("Coming back?", "that bar was your groove again · one more bar"),
+    ("varied", 2): ("Playing around", "same backbeat, away from your groove"),
+    ("varied", 1): ("Starting to play?", "one bar away from your groove · one more bar"),
+    ("half-time", 2): ("Half-time", "the snare sits on beat 3"),
+    ("half-time", 1): ("Half-time?", "snare moved to beat 3 · one more bar"),
+    ("four-on-the-floor", 2): ("Four on the floor", "a kick on every beat"),
+    ("four-on-the-floor", 1): ("Four on the floor?", "kick on every beat · one more bar"),
+    ("fill", 2): ("Fill", "the end of your phrase left the groove"),
+    ("sparse", 2): ("Loosening up", "fewer hits, more space"),
+    ("listening", 1): ("Listening", "play your groove twice and the band has it"),
+    ("listening", 0): ("Listening", "play your groove twice and the band has it"),
 }
 """The line and the line under it of `hears`, other than the other moves."""
+
+SURE = {0: "", 1: "heard once", 2: "sure"}
+"""The words beside the two lights of `hears`."""
 
 _WHY = {"move": "move", "fill": "fill", "sparse": "sparse bar", "half-time": "half-time"}
 _ROLES = (
@@ -243,12 +251,12 @@ def _hears(replies: Replies) -> dict[str, Any]:
         say, sub = HEARS[(what, sure)]
     elif what in MOVE_WORDS:
         say = MOVE_WORDS[what] + ("" if sure >= 2 else "?")
-        sub = "a move from your groove, held" if sure >= 2 else "one bar so far"
+        sub = "the band goes with it" if sure >= 2 else "one more bar"
     elif what == "-":
         say, sub = "—", ""
     else:
         say, sub = what, ""
-    return {"say": say, "sub": sub, "sure": sure, "long": len(say) > 14}
+    return {"say": say, "sub": sub, "sure": sure, "sure_text": SURE[sure], "long": len(say) > 14}
 
 
 def _variants(replies: Replies) -> list[dict[str, Any]]:
@@ -282,14 +290,14 @@ def _cell_text(variants: Sequence[Mapping[str, Any]], cell: tuple[str, str] | No
     return f"{title} · {cell[1]}"
 
 
-def _map(replies: Replies, bar: int | None) -> dict[str, Any] | None:
+def _map(replies: Replies, bar: int | None, playing: bool) -> dict[str, Any] | None:
     variants = _variants(replies)
     levels = _levels(replies)
     if not variants or not levels:
         return None
     at = _pair(replies, "at")
     nxt = _pair(replies, "next")
-    meter = _get(replies, "meter") or [0, 0]
+    meter = (_get(replies, "meter") or [0, 0]) if playing else [0, 0]
     bars = _int(_one(replies, "meter-bars")) or 1
     rows = []
     for level in reversed(levels):
@@ -355,10 +363,11 @@ def _meter(values: Sequence[int | None], line: int | None, up: bool, label: str)
     }
 
 
-def _meters(replies: Replies, history: History) -> dict[str, Any]:
+def _meters(replies: Replies, history: History, playing: bool) -> dict[str, Any]:
+    """The meters; HOLD is 0 with no lights unless the band plays (`playing`)."""
     reads = history.reads[-METER_BARS:]
     sparse = _one(replies, "down") == "sparse"
-    hold = _get(replies, "meter") or [0, 0]
+    hold = (_get(replies, "meter") or [0, 0]) if playing else [0, 0]
     bars = _int(_one(replies, "meter-bars")) or 0
     return {
         "variation": _meter([a for a, _ in reads], VARIED_STEPS, True, "▲ varied"),
@@ -464,9 +473,9 @@ def view(replies: Replies, history: History, alive: bool) -> dict[str, Any]:
         "phrase": PHRASE,
         "hears": _hears(replies) if playing else _hears({}),
         "status": _status(replies, variants, bar) if shown else {"text": "", "go": False},
-        "map": _map(replies, bar) if shown else None,
+        "map": _map(replies, bar, playing) if shown else None,
         "drums": _drums(replies, playing),
         "last_bar": last_bar(_get(replies, "read"), _get(replies, "home-bar")) if playing else None,
-        "meters": _meters(replies, history if playing else History()),
+        "meters": _meters(replies, history if playing else History(), playing),
         "take": _take(history, variants, levels) if playing else {"bars": [], "moved": None},
     }

@@ -49,10 +49,11 @@ first (start the engine with `--no-patch`).
 ## What it shows
 
 - **The band hears**: what the band takes your drums for, and how sure it is (one
-  light: one bar so far; two: held). "On your groove", "Coming back?", "Playing
+  light: "heard once"; two: "sure"). "On your groove", "Coming back?", "Playing
   around", "Starting to play?", the move ("Half-time", "Four on the floor", …, with a
-  question mark after one bar), "Fill", "Loosening up" or "Listening". Under it, the
-  status line: "Band follows in 3 bars: …" when the band is about to go somewhere (it
+  question mark after one bar), "Fill", "Loosening up" or "Listening", with a line
+  under it for the musician ("the band stays with you", "one more bar", …). Under
+  that, the status line: "Band follows in 3 bars: …" when the band is about to go somewhere (it
   goes at the start of the next phrase of four bars), else where the band holds.
 - **The band plays**: the map of the set. One column for each variant, with its
   colour and the way there ("your groove" for home), and one row for each level, the
@@ -60,8 +61,8 @@ first (start the engine with `--no-patch`).
   along its bottom as the meter rises; the cell it is going to blinks `in N`.
 - **Your drums**: kick, snare and hats, 16 steps each. A dimmed step with a dot is in
   your groove (the home bar, once it is found); a step lights white when you hit it in
-  this bar, and amber when you hit a step that is not in your groove. Under it, the
-  last bar against your groove, in a drummer's words: "exactly your groove", or "+1
+  this bar, and amber when you hit a step that is not in your groove. Under it, after
+  the label "Last bar", the last bar against your groove, in a drummer's words: "exactly your groove", or "+1
   snare", "−2 hats", "1 kick moved", "kick on every beat", "snare on beat 3", "snare
   pickup", "no hats", "hats on every 8th". A hit one step early or late is the same
   hit.
@@ -69,7 +70,8 @@ first (start the engine with `--no-patch`).
   line (2) a bar is varied.
 - **Density**: the hits of each of the last 16 bars; with `down` `sparse`, the line
   is `sparse-hits`.
-- **Hold**: the meter, the bars held without a change, out of `meter-bars`.
+- **Hold**: the meter, the bars held without a change, out of `meter-bars`. It shows
+  0 and no lights while the clock is stopped or the engine does not answer.
 - **Take**: where the band was in each of the last 64 bars (colour of the variant,
   height of the level), and the last time it went somewhere: the bar, why and where.
 - At the top: the tempo the engine reports, the bar (from 0, as in the log) and the
