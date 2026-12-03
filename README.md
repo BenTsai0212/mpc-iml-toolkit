@@ -307,9 +307,11 @@ app) drives with OSC control messages; the protocol is
 [ADR 0005](docs/adr/0005-engine-protocol-1-1-midi-learn.md), 1.2 in
 [ADR 0006](docs/adr/0006-engine-protocol-1-2-layout-and-front-ends.md), 1.3 in
 [ADR 0007](docs/adr/0007-engine-protocol-1-3-kits-modules-and-pad-selection.md), 1.4 in
-[ADR 0008](docs/adr/0008-engine-protocol-1-4-midi-clock-sync.md) and 1.5 (preset state
+[ADR 0008](docs/adr/0008-engine-protocol-1-4-midi-clock-sync.md), 1.5 (preset state
 replies) in
-[ADR 0009](docs/adr/0009-engine-protocol-1-5-preset-state-and-ensemble-group.md). Start it with a folder for
+[ADR 0009](docs/adr/0009-engine-protocol-1-5-preset-state-and-ensemble-group.md) and 1.6
+(`/mpciml/input`, whether the MPC is read) in
+[ADR 0018](docs/adr/0018-engine-protocol-1-6-input-status.md). Start it with a folder for
 its saved example sets, with the MPC connected as in the
 [reference example](#reference-example):
 
@@ -319,6 +321,12 @@ uv run python -m mpc_iml.engine my-data
 
 It listens for control messages on `127.0.0.1:6450`, sends replies and state reports
 to `127.0.0.1:6451`, and starts with the preset `demo` (`--preset` picks another).
+It reads the first MIDI input whose name contains `MPC` (`--port` changes the text).
+It never reads its own ports, such as `mpc-iml` for notes, although that name
+contains `MPC`. When there is none yet it starts anyway, prints that it waits for one
+and which inputs there are (its own marked `(this program's own)`), and opens the MPC when you switch it on; when the cable comes out
+it releases the pads that were down, prints a line, and reads the MPC again within a
+few seconds of it coming back, with the preset and the set as they were.
 While running it sends the preset's features to `/wek/inputs` (port 6448) and its
 model outputs to the preset's output (`/wek/outputs` on port 12000 for `demo`).
 `--control-port`, `--reply-port`, `--inputs-port` and `--outputs-port` change the
@@ -686,7 +694,8 @@ engine appear on the status line in group 9 **Messages** of the patch.
 | Sound, but the parameters or macros do not move | The engine is running and the front end's `state` shows `running` (click `run`). In Live, `mpc-iml` has **Remote** on in Settings > Tempo & MIDI. If the DAW was opened before the engine, the port `mpc-iml` did not exist yet: after starting the engine, restart the DAW (or turn the port off and on again in its MIDI settings). |
 | Mappings lost or wrong | Click `stop` so that `state` shows `idle`, then map one CC at a time with `l1`-`l8`, as in [Map the MIDI CCs in a DAW](#map-the-midi-ccs-in-a-daw). In Live, the [Ableton Live starter set](#ableton-live-starter-set) has the mappings already. |
 | The patch does not respond | Click `connect`. If that does not help, close the patch, stop the engine with Ctrl-C in the terminal and run `uv run mpc-iml` again. |
-| The engine stopped, or the MPC Sample does not respond | Reconnect the USB cable, stop `uv run mpc-iml` with Ctrl-C and start it again, then click the preset (for example `pressure`), load a kit and click `run` again. |
+| The MPC Sample does not respond | The terminal says `MPC input: …`. `waiting for one` or `is gone`: the engine has no MPC; check the USB cable and that the MPC is on. It looks about once a second and prints `MPC input: reading …` when it reads the MPC again; the preset, kit and `run` stay as they were. If it keeps waiting while the MPC is on, the list of inputs it printed shows the MPC's name: start it with `--port <part of that name>`. |
+| The engine stopped | Stop `uv run mpc-iml` with Ctrl-C if it still runs and start it again, then click the preset (for example `pressure`), load a kit and click `run` again. |
 | `ensemble` plays no bass | The bass track's MIDI From is `mpc-iml`, **Ch. 2**, and **Track** is on for the input `mpc-iml` in Live's settings. The kick is on pad 1 or 5. The bass loop needs `--clock` and Live playing, waits for your first kick after Start and, after you stop, keeps playing for `fade-bars` bars (default 8; two with `no-drums thin`). Pad 16 may have switched the bass to `rule` or `off` (group 8 **Ensemble** and the terminal show the mode); see [Play the ensemble preset](docs/ensemble.md#play-the-ensemble-preset). |
 | `ensemble` plays no melody | The engine runs with `--clock` and Live is playing with Sync on for `mpc-iml clock`. The keys track's MIDI From is `mpc-iml`, **Ch. 3**. The melody waits for your first hit after Start and, after you stop, keeps playing for `fade-bars` bars (default 8; two with `no-drums thin`). Pad 15 may have switched it off (group 8 **Ensemble** shows `off`, the terminal `ensemble: melody off`); see [The melody loop](docs/ensemble.md#the-melody-loop). |
 | `wrong_state` on the status line after changing a module or `amount` | A retrain is in progress; wait a moment and try again. |

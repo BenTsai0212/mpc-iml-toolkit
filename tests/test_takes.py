@@ -69,9 +69,14 @@ def faked(monkeypatch: pytest.MonkeyPatch) -> FakeMpc:
     mpc = FakeMpc()
     FakeClockBackend.made = []
     FakeMidiOut.made = []
-    monkeypatch.setattr(
-        engine_module, "LiveSource", lambda port_match: LiveSource(port_match, backend=mpc)
-    )
+
+    class FakeLive(LiveSource):
+        def __init__(self, port_match: str, wait: bool, look_interval: float | None) -> None:
+            super().__init__(
+                port_match, wait=wait, backends=lambda: mpc, look_interval=look_interval
+            )
+
+    monkeypatch.setattr(engine_module, "LiveSource", FakeLive)
     monkeypatch.setattr(engine_module, "RtMidiClockBackend", FakeClockBackend)
     monkeypatch.setattr(engine_module, "RtMidiOutBackend", FakeMidiOut)
     return mpc

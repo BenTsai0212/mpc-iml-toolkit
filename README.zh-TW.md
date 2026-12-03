@@ -255,7 +255,8 @@ engine 是長時間執行的 IML 迴圈，由前端（Pure Data、Max，之後�
 [ADR 0006](docs/adr/0006-engine-protocol-1-2-layout-and-front-ends.md)，1.3 版見
 [ADR 0007](docs/adr/0007-engine-protocol-1-3-kits-modules-and-pad-selection.md)，1.4 版見
 [ADR 0008](docs/adr/0008-engine-protocol-1-4-midi-clock-sync.md)，1.5 版（preset 的狀態回覆）見
-[ADR 0009](docs/adr/0009-engine-protocol-1-5-preset-state-and-ensemble-group.md)。依[參考範例](#參考範例)接好
+[ADR 0009](docs/adr/0009-engine-protocol-1-5-preset-state-and-ensemble-group.md)，1.6 版（`/mpciml/input`，是否讀到 MPC）見
+[ADR 0018](docs/adr/0018-engine-protocol-1-6-input-status.md)。依[參考範例](#參考範例)接好
 MPC 後，指定一個存放範例集的資料夾來啟動：
 
 ```bash
@@ -263,7 +264,9 @@ uv run python -m mpc_iml.engine my-data
 ```
 
 engine 在 `127.0.0.1:6450` 接收控制訊息，把回覆與狀態回報送到 `127.0.0.1:6451`，以
-preset `demo` 啟動（`--preset` 指定其他 preset）。執行中會把 preset 的特徵送到
+preset `demo` 啟動（`--preset` 指定其他 preset）。engine 讀取第一個名稱含有 `MPC` 的
+MIDI 輸入（`--port` 可改這段文字），但不讀自己建立的 port（例如送音符的 `mpc-iml`，雖然名稱含有 `MPC`）；還沒有時照樣啟動，印出它在等待以及現有的輸入（自己的 port 標上 `(this program's own)`），MPC 開機後
+就開啟它；拔掉線時放開按著的 pad 並印出一行，MPC 回來後幾秒內再次讀取，preset 與 set 維持原樣。執行中會把 preset 的特徵送到
 `/wek/inputs`（6448 埠），模型輸出送到 preset 的輸出（`demo` 是 12000 埠的
 `/wek/outputs`）。`--control-port`、`--reply-port`、`--inputs-port`、`--outputs-port`
 可改埠號。沒有 MPC 時，`--replay <錄音>` 改為以實際速度播放一次錄音：
@@ -528,7 +531,8 @@ rack `mpc-iml-starter.adg` 可以拖進其他 set，但不帶 CC 對應：對應
 | 有聲音，但參數或 macro 不動 | engine 正在執行，前端的 `state` 顯示 `running`（按 `run`）。在 Live 中，Settings > Tempo & MIDI 已為 `mpc-iml` 開啟 **Remote**。DAW 比 engine 先開啟時，port `mpc-iml` 當時還不存在：啟動 engine 後重新開啟 DAW（或在 DAW 的 MIDI 設定中把這個 port 關掉再開啟）。 |
 | 對應遺失或錯誤 | 按 `stop` 讓 `state` 顯示 `idle`，再用 `l1`-`l8` 一次對應一個 CC，做法見[在 DAW 對應 MIDI CC](#在-daw-對應-midi-cc)。使用 Live 時，[Ableton Live 入門 set](#ableton-live-入門-set) 已經做好對應。 |
 | patch 沒有反應 | 按 `connect`。仍沒有反應時，關閉 patch，在終端機按 Ctrl-C 停止 engine，再執行一次 `uv run mpc-iml`。 |
-| engine 停止了，或 MPC Sample 沒有反應 | 重新插上 USB 線，以 Ctrl-C 停止 `uv run mpc-iml` 再重新啟動，然後按 preset（例如 `pressure`），載入 kit，再按 `run`。 |
+| MPC Sample 沒有反應 | 看終端機的 `MPC input: …`。`waiting for one` 或 `is gone`：engine 沒有讀到 MPC，檢查 USB 線與 MPC 是否開機。engine 大約每秒找一次，再次讀到 MPC 時印出 `MPC input: reading …`；preset、kit 與 `run` 都維持原樣。MPC 開著卻一直在等時，從它印出的輸入清單找到 MPC 的名稱，以 `--port <part of that name>` 啟動（<part of that name> 換成名稱的一部分）。 |
+| engine 停止了 | engine 還在執行時以 Ctrl-C 停止 `uv run mpc-iml`，再重新啟動，然後按 preset（例如 `pressure`），載入 kit，再按 `run`。 |
 | `ensemble` 沒有發出 bass | bass 軌的 MIDI From 是 `mpc-iml`、**Ch. 2**，且 Live 設定中輸入 `mpc-iml` 的 **Track** 已打開。kick 在 pad 1 或 5。bass loop 需要 `--clock` 且 Live 正在播放，按 Start 後會等你的第一個 kick；停打之後繼續演奏 `fade-bars` 個小節（預設 8；`no-drums thin` 時為兩個）。pad 16 可能已把 bass 切換到 `rule` 或 `off`（第 8 組 **Ensemble** 與終端機會顯示模式）；見[演奏 preset ensemble](docs/ensemble.zh-TW.md#演奏-preset-ensemble)。 |
 | `ensemble` 沒有發出旋律 | engine 以 `--clock` 執行，Live 正在播放且為 `mpc-iml clock` 打開 Sync。鍵盤軌的 MIDI From 是 `mpc-iml`、**Ch. 3**。按 Start 後旋律會等你的第一下打擊；停打之後繼續演奏 `fade-bars` 個小節（預設 8；`no-drums thin` 時為兩個）。pad 15 可能已把它關掉（第 8 組 **Ensemble** 顯示 `off`，終端機顯示 `ensemble: melody off`）；見[旋律 loop](docs/ensemble.zh-TW.md#旋律-loop)。 |
 | 修改 module 或 `amount` 後狀態列顯示 `wrong_state` | 重新訓練正在進行；稍等一下再試。 |
