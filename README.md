@@ -2,6 +2,12 @@ English | [繁體中文](README.zh-TW.md)
 
 # mpc-iml-toolkit
 
+**Rhythm2Set** — Drum-Driven Arrangement for Akai MPC + Ableton Live
+
+https://github.com/user-attachments/assets/3d7dfb71-65bc-43b0-be57-dd2c32465901
+
+Rhythm2Set is a play-set built with this toolkit; the paragraphs below explain how it works.
+
 Play your finger drums, and a band follows. You play the pads of an Akai MPC Sample;
 the band is a Live set you prepared, with a scene for each part and each version of
 the song. Hold a new feel (half-time, four on the floor, hats in 16ths, playing
