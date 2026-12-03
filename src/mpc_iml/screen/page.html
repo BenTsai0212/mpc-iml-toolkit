@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="screen-token" content="__SCREEN_TOKEN__">
 <title>play-set screen</title>
 <style>
 :root {
@@ -169,6 +170,21 @@ h1 span { color: var(--amber); }
 .clip.live { justify-content: space-between; min-height: 3.4em; color: var(--text); }
 .clip.live.at { color: #14151d; }
 .clip.live.brk { border-style: dashed; }
+.switch { display: flex; align-items: center; gap: 0.5em; cursor: pointer; white-space: nowrap; }
+.switch input { width: 1.1em; height: 1.1em; margin: 0; accent-color: var(--amber); }
+.edit { display: flex; flex-direction: column; gap: 0.5em; }
+.edit[hidden] { display: none; }
+.btns { display: flex; flex-wrap: wrap; gap: 0.4em; align-items: center; }
+.act { font: inherit; font-size: 0.9em; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; cursor: pointer; padding: 0.3em 0.8em; border-radius: 0.3em; border: 1px solid #0b0b0d; background: linear-gradient(#4a4c54, #393b42); color: var(--white); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12); }
+.act.on { color: var(--amber); }
+.act:disabled { cursor: not-allowed; opacity: 0.4; }
+.clip .act { font-size: 0.8em; padding: 0.15em 0.5em; }
+.why { color: var(--amber); }
+.err { font-family: var(--mono); font-size: 0.86em; color: var(--varied); text-transform: none; }
+.err:empty { display: none; }
+.mpad.pick { outline: 0.2em solid var(--amber); outline-offset: 0.1em; }
+.editing .mpad:not(.ctl) { cursor: pointer; }
+.conn.tight { gap: 0.55em 0.9em; }
 </style>
 </head>
 <body>
@@ -226,12 +242,19 @@ h1 span { color: var(--amber); }
    </div>
    <div class="page padspage" id="page-pads" hidden>
     <div class="mod mpc">
-      <div class="modhead"><span class="lab">MPC pads</span></div>
+      <div class="modhead"><span class="lab">MPC pads</span><label class="switch lab"><input type="checkbox" id="editroles">Edit roles</label></div>
       <div class="mpcgrid" id="mpc"></div>
     </div>
     <div class="mod">
       <div class="modhead"><span class="lab">What each pad is</span></div>
       <div class="roles" id="roles"></div>
+      <div class="edit" id="roleedit" hidden>
+        <p class="note" id="rolepick"></p>
+        <div class="btns" id="rolebtns"></div>
+        <p class="note why" id="rolewhy"></p>
+        <p class="note" id="roleeditnote"></p>
+        <p class="err" id="padserr"></p>
+      </div>
       <p class="note" id="rolesnote" style="margin-top:auto"></p>
     </div>
     <div class="mod">
@@ -241,8 +264,17 @@ h1 span { color: var(--amber); }
    </div>
    <div class="page livepage" id="page-live" hidden>
     <div class="mod">
-      <div class="modhead"><span class="lab">Connections</span></div>
+      <div class="modhead"><span class="lab">Connections</span><label class="switch lab"><input type="checkbox" id="setupon">Set up</label></div>
       <div class="conn" id="conn"></div>
+      <div class="edit" id="setup" hidden>
+        <span class="lab">Set</span>
+        <div class="btns" id="setbtns"></div>
+        <p class="note why" id="setwhy"></p>
+        <div class="btns"><button type="button" class="act" id="resend">Resend</button><span class="note why" id="resendwhy"></span></div>
+        <p class="note why" id="mapwhy"></p>
+        <p class="note" id="setupnote"></p>
+        <p class="err" id="liveerr"></p>
+      </div>
       <p class="note" id="livenote" style="margin-top:auto"></p>
     </div>
     <div class="mod">
@@ -401,6 +433,38 @@ h1 span { color: var(--amber); }
       last.textContent = v.mode === "playing" ? "The band has not moved yet" : "";
     }
   }
+  var TOKEN = document.querySelector('meta[name="screen-token"]').getAttribute("content");
+  var ERROR_MS = 5000;
+  var editing = { pads: false, live: false };
+  var picked = null;
+  var refused = {};
+  function send(page, name, args) {
+    refused[page] = null;
+    fetch("/control", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Screen-Token": TOKEN },
+      body: JSON.stringify({ page: page, control: name, args: args })
+    }).then(function (response) {
+      if (response.ok) { return null; }
+      return response.json().then(function (found) { return found.error; }, function () { return "refused"; });
+    }, function () { return "the screen does not answer"; }).then(function (text) {
+      if (text) { refused[page] = { text: text, until: Date.now() + ERROR_MS }; setTimeout(function () { if (last) { draw(last); } }, ERROR_MS + 10); }
+      if (last) { draw(last); }
+    });
+  }
+  function errorOf(page, v) {
+    var own = refused[page];
+    if (own && own.until > Date.now()) { return own.text; }
+    return v[page].error || "";
+  }
+  function act(text, can, onClick, on) {
+    var b = el("button", "act" + (on ? " on" : ""), text);
+    b.type = "button";
+    b.disabled = !can.ok;
+    b.title = can.ok ? "" : can.why;
+    b.addEventListener("click", function () { if (can.ok) { onClick(); } });
+    return b;
+  }
   var LIT_MS = 180;
   var seen = null;
   var seenCount = null;
@@ -429,8 +493,13 @@ h1 span { color: var(--amber); }
   }
   function pads(v) {
     var p = v.pads;
+    $("mpc").classList.toggle("editing", editing.pads);
     fill($("mpc"), p.pads.map(function (pad) {
       var e = el("div", "mpad" + (pad.kind ? " " + pad.kind : ""));
+      if (editing.pads && pad.choosable) {
+        e.classList.toggle("pick", picked === pad.pad);
+        e.addEventListener("click", function () { picked = pad.pad; pads(last); });
+      }
       e.appendChild(el("span", "n", pad.n));
       var r = el("span", "r", pad.name);
       r.appendChild(el("small", null, pad.sub));
@@ -449,8 +518,35 @@ h1 span { color: var(--amber); }
     if (!p.known) { lines.push(el("i", "other"), el("b", null, "-"), el("span", null, "roles unknown")); }
     fill($("roles"), lines);
     $("rolesnote").textContent = p.note;
+    $("rolesnote").hidden = editing.pads;
+    var edit = p.edit;
+    $("roleedit").hidden = !editing.pads;
+    $("rolepick").textContent = picked === null ? "Choose a pad (1-14)" : "Pad " + picked + ": choose its role";
+    var chosen = picked === null ? null : p.pads.filter(function (pad) { return pad.pad === picked; })[0];
+    fill($("rolebtns"), picked === null ? [] : edit.roles.map(function (r) {
+      return act(r.label, edit.role, function () { send("pads", "role", [picked, r.role]); }, chosen && chosen.kind === r.role);
+    }));
+    $("rolewhy").textContent = edit.role.ok ? "" : "Roles: " + edit.role.why;
+    $("roleeditnote").textContent = edit.note;
+    $("padserr").textContent = errorOf("pads", v);
+  }
+  function setup(v) {
+    var s = v.live.setup;
+    $("setup").hidden = !editing.live;
+    fill($("setbtns"), s.sets.length ? s.sets.map(function (name) {
+      return act(name, s.set, function () { send("live", "set", [name]); }, name === s.chosen);
+    }) : [el("span", "note", "no set files in sets/")]);
+    $("setwhy").textContent = s.set.ok ? "" : "Set: " + s.set.why;
+    var resend = $("resend");
+    resend.disabled = !s.resend.ok;
+    resend.title = s.resend.ok ? "" : s.resend.why;
+    $("resendwhy").textContent = s.resend.ok ? "" : s.resend.why;
+    $("mapwhy").textContent = s.map.ok ? "" : "Map: " + s.map.why;
+    $("setupnote").textContent = s.note;
+    $("liveerr").textContent = errorOf("live", v);
   }
   function live(v) {
+    setup(v);
     var rows = [];
     v.live.connections.forEach(function (c) {
       var blink = c.name === "pads" && isLit("input");
@@ -464,6 +560,8 @@ h1 span { color: var(--amber); }
     });
     fill($("conn"), rows);
     $("livenote").textContent = v.live.note;
+    $("livenote").hidden = editing.live;
+    $("conn").classList.toggle("tight", editing.live);
     var box = $("livemap");
     var m = v.live.scenes;
     if (!m) { fill(box, []); return; }
@@ -482,6 +580,9 @@ h1 span { color: var(--amber); }
         clip.style.setProperty("--c", colour(m.variants[i].colour));
         clip.appendChild(el("b", null, row.level));
         clip.appendChild(el("span", null, cell.note === null ? "no note" : "note " + cell.note));
+        if (editing.live) {
+          clip.appendChild(act("Map", v.live.setup.map, function () { send("live", "learn-start", cell.map); }));
+        }
         cells.push(clip);
       });
     });
@@ -505,6 +606,20 @@ h1 span { color: var(--amber); }
     if (i >= 0) { choose(PAGES[i]); }
   });
   try { choose(localStorage.getItem("mpc-iml-screen-page") || "play"); } catch (e) { choose("play"); }
+  $("editroles").checked = false;
+  $("setupon").checked = false;
+  $("editroles").addEventListener("change", function () {
+    editing.pads = $("editroles").checked;
+    picked = null;
+    if (last) { pads(last); }
+  });
+  $("setupon").addEventListener("change", function () {
+    editing.live = $("setupon").checked;
+    if (last) { live(last); }
+  });
+  $("resend").addEventListener("click", function () {
+    if (last && last.live.setup.resend.ok) { send("live", "resend", []); }
+  });
   function draw(v) {
     $("panel").classList.toggle("quiet", v.mode !== "playing");
     last = v;

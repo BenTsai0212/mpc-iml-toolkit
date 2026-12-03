@@ -6,10 +6,13 @@ reads from your drums and where the band is going
 [ADR 0017](adr/0017-the-screen-of-play-set.md)). It is made for playing, not for
 reading a log: you can read it from a step back.
 
-It only shows. It changes nothing in the engine: the set (the control `set`), the pad
-roles and the settings are chosen as before
-([ADR 0016](adr/0016-set-files.md)); a control sent to the engine's control port 6450
-does not need the reply port, so it can be sent while the screen runs.
+Play only shows. Pads and Live can also set up, behind a switch: the role of a pad,
+the set, the mapping of each scene in Live and `resend` (#340). These are the controls
+`role`, `set`, `learn-start` and `resend` of `play-set`, sent from the page in place of
+a terminal; the engine decides, as before, whether each is allowed. The settings are
+chosen as before ([ADR 0016](adr/0016-set-files.md)); a control sent to the engine's
+control port 6450 does not need the reply port, so it can be sent while the screen
+runs.
 
 ## Start it beside the engine
 
@@ -36,7 +39,12 @@ starts again, neither the screen nor the page needs a restart.
 | `--reply-port` | 6451 | the port the screen listens on for the engine's replies |
 | `--no-browser` | | do not open the page |
 
-The page is served on `127.0.0.1` only, and it loads nothing from the network.
+The page is served on `127.0.0.1` only, and it loads nothing from the network. Open
+it at the address the screen prints: a control is sent only for a request from the
+page the screen served (its own address, its own origin, and a token made at random
+each time the screen starts), so a page opened as `localhost`, an old tab from before
+a restart, or another site cannot send one; reload the page after the screen
+restarts.
 
 ### One front end at a time
 
@@ -120,4 +128,30 @@ is not running (the map and the set are shown, the drums are empty).
   engine sent, not which scene Live plays.
 
 Live is drawn whatever is missing (no engine, another preset, no set, no clock): that
-is when you read it. Neither page changes anything in the engine.
+is when you read it.
+
+## Setting up from the page
+
+Each of Pads and Live has a switch at the top of its first panel, off whenever the
+page loads: **Edit roles** and **Set up**. The buttons that change something are shown
+only while it is on. Play has no control.
+
+- **Pads, Edit roles**: click a pad (1 to 14; pads 15 and 16 cannot be chosen), then
+  one of Kick, Snare, Hat or Free. That sends `role` once. A role set here holds until
+  the set is chosen again (it is not written to the set file), and it begins the map
+  again.
+- **Live, Set up**:
+  - **Set**: the names in the data folder's `sets/`; click one to send `set`.
+  - **Map**: one button on each scene (and on the break when the set has one) sends
+    `learn-start` for that cell: its note once, for Live to learn. Put Live in MIDI map
+    mode first, choose the scene's launch button, then click Map; outside MIDI map
+    mode a note that is already mapped starts its scene.
+  - **Resend**: sends `resend`, the start of the cell the band is in, when Live and the
+    band disagree.
+
+A control that cannot be used now is drawn dimmed, sends nothing, and says why:
+"stop Live first" (`set`, `role` and Map while the clock runs), "start Live first"
+(Resend while it does not), "no set chosen", "start the engine with --clock", "play-set
+is not loaded", or "the engine does not answer". When the engine refuses a control,
+its words are shown in red on the page it was sent from until the next control or 5
+seconds; when it does what was asked, the page shows the new state the engine sends.

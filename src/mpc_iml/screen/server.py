@@ -12,9 +12,20 @@ The page is served at `/` and the view (`view.view`) at `/events` as Server-Sent
 Events: the whole view when a page connects, then again whenever it changes. A
 snapshot of `play-set` ends with `hears`, so its replies make a new view only then
 (`view.remember` keeps the history at that moment); any other reply makes one at once.
+
+Since #340 a page may also ask the screen to send one of four controls of `play-set`
+(`view.CONTROLS`) with `POST /control`. The request is refused, and nothing is sent,
+unless its `Host` is the screen's own address, its `Origin` (when it has one) is the
+screen's own, and it carries the token the screen made at random when it started and
+wrote into the page it served (`X-Screen-Token`); then `view.control` checks the name
+and the arguments against the replies kept. The engine decides, as for any front end,
+whether the control is allowed: an `/mpciml/error` for the control last sent is shown
+on the page it came from until the next control is sent or `error_seconds` pass.
 """
 
+import hmac
 import json
+import secrets
 import socket
 import threading
 import time
@@ -26,7 +37,7 @@ from typing import Any
 from pythonosc.osc_message_builder import OscMessageBuilder
 from pythonosc.osc_packet import OscPacket, ParseError
 
-from mpc_iml.screen.view import PRESET, History, remember, view
+from mpc_iml.screen.view import PRESET, History, control, remember, view
 
 __all__ = [
     "CONTROL_PORT",
@@ -34,6 +45,7 @@ __all__ = [
     "HTTP_PORT",
     "PROTOCOL_MAJOR",
     "REPLY_PORT",
+    "TOKEN_HEADER",
     "PortTaken",
     "Screen",
     "page",
@@ -47,6 +59,11 @@ PROTOCOL_MAJOR = 1
 
 _END = f"/mpciml/preset/{PRESET}/hears"
 _SUBTREE = "/mpciml/preset/"
+_ERROR = "/mpciml/error"
+_PAGES = ("pads", "live")
+TOKEN_HEADER = "X-Screen-Token"
+_TOKEN_MARK = b"__SCREEN_TOKEN__"
+_MOST_BYTES = 4096
 
 
 class PortTaken(OSError):
@@ -54,11 +71,11 @@ class PortTaken(OSError):
 
 
 def page() -> bytes:
-    """The page served at `/`."""
+    """The page served at `/`, before the screen writes its token into it."""
     return resources.files("mpc_iml.screen").joinpath("page.html").read_bytes()
 
 
-def _message(address: str, *args: int) -> bytes:
+def _message(address: str, *args: int | str) -> bytes:
     builder = OscMessageBuilder(address)
     for a in args:
         builder.add_arg(a)
@@ -76,6 +93,7 @@ class Screen:
         tick: float = 0.5,
         timeout: float = 2.0,
         state_every: float = 5.0,
+        error_seconds: float = 5.0,
     ) -> None:
         self.control_port = control_port
         self.reply_port = reply_port
@@ -83,6 +101,13 @@ class Screen:
         self._tick = tick
         self._timeout = timeout
         self._state_every = state_every
+        self._error_seconds = error_seconds
+        self.token = secrets.token_urlsafe(32)
+        """Made at random at start, written into the page served, asked of every control."""
+        self._sent: tuple[str, str] | None = None
+        """The address of the control last sent and the page it came from."""
+        self._error: tuple[str, str, float] | None = None
+        """The page, the engine's words and the time of the error for that control."""
         self._lock = threading.Condition()
         self._replies: dict[str, list[Any]] = {}
         self._history = History()
@@ -158,7 +183,27 @@ class Screen:
     def closed(self) -> bool:
         return self._closed.is_set()
 
-    def _send(self, address: str, *args: int) -> None:
+    @property
+    def address(self) -> str:
+        """The screen's own `host:port`, which a control request must name as `Host`."""
+        port = self._http.server_address[1] if self._http is not None else self._http_port
+        return f"{HOST}:{port}"
+
+    def control(self, page: str, name: str, args: Sequence[Any]) -> str:
+        """Send the control `name` with `args`, asked from `page` (`pads` or `live`),
+        once `view.control` finds it allowed; raises `ValueError` and sends nothing
+        otherwise. Returns the address sent."""
+        if page not in _PAGES:
+            raise ValueError(f"expected a page ({', '.join(_PAGES)}), got {page!r}")
+        with self._lock:
+            address, values = control(self._replies, name, args)
+            self._sent = (address, page)
+            self._error = None
+            self._publish()
+        self._send(address, *values)
+        return address
+
+    def _send(self, address: str, *args: int | str) -> None:
         if self._udp is None:
             return
         try:
@@ -172,6 +217,9 @@ class Screen:
             with self._lock:
                 if self._alive and now - self._heard > self._timeout:
                     self._alive = False
+                    self._publish()
+                if self._error is not None and now - self._error[2] >= self._error_seconds:
+                    self._error = None
                     self._publish()
                 alive = self._alive
                 stopped = self._replies.get(f"{_SUBTREE}{PRESET}/bar", ["-"])[0] == "-"
@@ -214,6 +262,9 @@ class Screen:
                     k: v for k, v in self._replies.items() if not k.startswith(_SUBTREE)
                 }
             self._replies[address] = list(args)
+            sent = self._sent
+            if address == _ERROR and sent is not None and len(args) >= 3 and args[1] == sent[0]:
+                self._error = (sent[1], str(args[2]), self._heard)
             if address == _END:
                 self._history = remember(self._history, self._replies)
             if address == _END or not address.startswith(_SUBTREE):
@@ -221,7 +272,9 @@ class Screen:
 
     def _publish(self) -> None:
         """Make the view; a new version when it changed. Call with the lock held."""
-        data = json.dumps(view(self._replies, self._history, self._alive), sort_keys=True)
+        errors = {self._error[0]: self._error[1]} if self._error is not None else {}
+        found = view(self._replies, self._history, self._alive, errors)
+        data = json.dumps(found, sort_keys=True)
         if data != self._data:
             self._data = data
             self._version += 1
@@ -229,11 +282,56 @@ class Screen:
 
 
 def _handler(screen: Screen) -> Callable[..., BaseHTTPRequestHandler]:
-    body = page()
+    body = page().replace(_TOKEN_MARK, screen.token.encode())
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, format: str, *args: Any) -> None:
             pass
+
+        def _answer(self, status: int, found: dict[str, Any]) -> None:
+            data = json.dumps(found).encode()
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(data)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(data)
+
+        def _own(self) -> bool:
+            """The request comes from the page the screen served (module docstring)."""
+            if self.headers.get("Host") != screen.address:
+                return False
+            origin = self.headers.get("Origin")
+            if origin is not None and origin != f"http://{screen.address}":
+                return False
+            token = self.headers.get(TOKEN_HEADER) or ""
+            return hmac.compare_digest(token.encode(), screen.token.encode())
+
+        def do_POST(self) -> None:
+            if self.path != "/control":
+                self._answer(404, {"error": "not found"})
+                return
+            if not self._own():
+                self._answer(403, {"error": "refused: not the screen's own page"})
+                return
+            try:
+                length = int(self.headers.get("Content-Length") or "0")
+            except ValueError:
+                length = -1
+            if not 0 < length <= _MOST_BYTES:
+                self._answer(400, {"error": "expected a JSON body"})
+                return
+            try:
+                asked = json.loads(self.rfile.read(length))
+                if not isinstance(asked, dict) or not isinstance(asked.get("args", []), list):
+                    raise ValueError("expected {page, control, args}")
+                sent = screen.control(
+                    str(asked.get("page")), str(asked.get("control")), asked.get("args", [])
+                )
+            except ValueError as error:
+                self._answer(400, {"error": str(error)})
+                return
+            self._answer(200, {"sent": sent})
 
         def do_GET(self) -> None:
             if self.path == "/":
@@ -245,6 +343,8 @@ def _handler(screen: Screen) -> Callable[..., BaseHTTPRequestHandler]:
                 self.wfile.write(body)
             elif self.path == "/events":
                 self._events()
+            elif self.path == "/control":
+                self._answer(405, {"error": "send a control with POST"})
             else:
                 self.send_error(404)
 

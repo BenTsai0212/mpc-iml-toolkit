@@ -6,7 +6,9 @@ draws, the words for a person included. The page only draws it. Besides Play, th
 view has two more pages (#338): `pads` (the sixteen pads by their roles and their hits)
 and `live` (each connection with a light and its words, and the scenes with the note
 that starts each); the moment a pad lights is the page's, which compares the numbers
-of `pad-hits` it had.
+of `pad-hits` it had. Since #340 Pads and Live also say which of the four controls the
+screen may send (`CONTROLS`) can be used now and why not (`usable`), and `control`
+checks one before the screen sends it.
 
 The replies are kept by address, the newest arguments of each (`Replies`). The
 replies of `play-set` are under `/mpciml/preset/play-set/` (ADR 0009, `playset`).
@@ -21,6 +23,7 @@ from mpc_iml.grooves.feel import VARIED_STEPS
 from mpc_iml.setmap import PHRASE
 
 __all__ = [
+    "CONTROLS",
     "HEARS",
     "METER_BARS",
     "MODES",
@@ -28,13 +31,16 @@ __all__ = [
     "PRESET",
     "SURE",
     "TAKE_BARS",
+    "ROLE_PADS",
     "TEMPO_DIFF",
     "History",
     "Replies",
+    "control",
     "last_bar",
     "live",
     "pads",
     "remember",
+    "usable",
     "view",
 ]
 
@@ -458,9 +464,16 @@ def _mode(replies: Replies, alive: bool) -> str:
     return "playing"
 
 
-def view(replies: Replies, history: History, alive: bool) -> dict[str, Any]:
-    """Everything the page shows, from the replies kept, the history and whether the
-    engine answers (module docstring)."""
+def view(
+    replies: Replies,
+    history: History,
+    alive: bool,
+    errors: Mapping[str, str] | None = None,
+) -> dict[str, Any]:
+    """Everything the page shows, from the replies kept, the history, whether the
+    engine answers and the engine's error for a control sent from a page (`errors`, by
+    page: `pads` or `live`; module docstring)."""
+    errors = errors or {}
     mode = _mode(replies, alive)
     shown = mode in ("needs-clock", "stopped", "playing")
     playing = mode == "playing"
@@ -485,8 +498,8 @@ def view(replies: Replies, history: History, alive: bool) -> dict[str, Any]:
         "last_bar": last_bar(_get(replies, "read"), _get(replies, "home-bar")) if playing else None,
         "meters": _meters(replies, history if playing else History(), playing),
         "take": _take(history, variants, levels) if playing else {"bars": [], "moved": None},
-        "pads": pads(replies, mode),
-        "live": live(replies, mode),
+        "pads": pads(replies, mode, errors.get("pads")),
+        "live": live(replies, mode, errors.get("live")),
     }
 
 
@@ -534,9 +547,10 @@ def _hits(replies: Replies, mode: str) -> list[int] | None:
     return [_int(a) or 0 for a in args[:_PADS]]
 
 
-def pads(replies: Replies, mode: str) -> dict[str, Any]:
+def pads(replies: Replies, mode: str, error: str | None = None) -> dict[str, Any]:
     """The page Pads: the sixteen pads in the order they are drawn (the top row first),
-    each with its role and its number of hits, and the pads of each role in words."""
+    each with its role, its number of hits and whether it can be given a role, the pads
+    of each role in words, and what "Edit roles" offers (#340)."""
     roles = _roles(replies, mode)
     hits = _hits(replies, mode)
     grid = []
@@ -558,6 +572,7 @@ def pads(replies: Replies, mode: str) -> dict[str, Any]:
                     "name": name,
                     "sub": sub,
                     "hits": count,
+                    "choosable": pad in ROLE_PADS,
                 }
             )
     lines = []
@@ -585,6 +600,13 @@ def pads(replies: Replies, mode: str) -> dict[str, Any]:
         "roles": lines,
         "note": "Free pads are yours: load any sound, the band does not read them."
         " The roles come from the set file (or the defaults when it names none).",
+        "edit": {
+            "role": usable(replies, mode)["role"],
+            "roles": [{"role": kind, "label": name} for kind, name in _KINDS.items()],
+            "note": "A role set here holds until the set is chosen again (it is not written"
+            " to the set file), and it begins the map again.",
+        },
+        "error": error,
     }
 
 
@@ -727,15 +749,17 @@ def _scenes(replies: Replies, mode: str) -> dict[str, Any] | None:
         for i, v in enumerate(variants):
             k = i * len(places) + places.index(place)
             note = notes[k] if k < len(notes) else None
-            cells.append({"note": note, "at": at == (v["name"], place)})
+            cells.append({"note": note, "at": at == (v["name"], place), "map": [v["name"], place]})
         rows.append({"level": place, "break": place not in levels, "cells": cells})
     return {"variants": variants, "rows": rows}
 
 
-def live(replies: Replies, mode: str) -> dict[str, Any]:
+def live(replies: Replies, mode: str, error: str | None = None) -> dict[str, Any]:
     """The page Live: the connections, each with a light (`up`, `warn` or `off`) and
-    its words, and the scenes of the set."""
+    its words, the scenes of the set, and what "Set up" offers (#340)."""
     alive = mode != "offline"
+    can = usable(replies, mode)
+    chosen = _one(replies, "set") if mode not in ("offline", "other-preset") else None
     bar = _int(_one(replies, "bar")) if mode == "playing" else None
     return {
         "connections": [
@@ -749,4 +773,89 @@ def live(replies: Replies, mode: str) -> dict[str, Any]:
         "scenes": _scenes(replies, mode),
         "note": "The engine cannot see inside Live: this page shows what the engine sent,"
         " not which scene Live plays.",
+        "setup": {
+            "sets": _set_names(replies) if mode not in ("offline", "other-preset") else [],
+            "chosen": str(chosen) if chosen is not None else None,
+            "set": can["set"],
+            "map": can["learn-start"],
+            "resend": can["resend"],
+            "note": "Put Live in MIDI map mode first: outside it, a note that is already"
+            " mapped starts its scene.",
+        },
+        "error": error,
     }
+
+
+# Controls (#340)
+
+CONTROLS = ("set", "role", "learn-start", "resend")
+"""The controls of `play-set` the screen may send; the engine decides whether each is
+allowed, as for any front end."""
+
+ROLE_PADS = _READ
+"""The pads a role can be given from the page: 1 to 14."""
+
+
+def _set_names(replies: Replies) -> list[str]:
+    return [str(s) for s in _get(replies, "sets") or [] if s != "-"]
+
+
+def _places(replies: Replies) -> list[str]:
+    """The levels, then the break when the set has one."""
+    brk = _one(replies, "break")
+    return [*_levels(replies), *([str(brk)] if brk is not None else [])]
+
+
+def usable(replies: Replies, mode: str) -> dict[str, dict[str, Any]]:
+    """For each control of `CONTROLS`, whether it can be used now (`ok`) and, if not,
+    why in a few words (`why`): the engine refuses `set`, `role` and `learn-start`
+    while the clock runs, and `resend` while it does not."""
+    if mode == "offline":
+        return {name: _can("the engine does not answer") for name in CONTROLS}
+    if mode == "other-preset":
+        return {name: _can("play-set is not loaded") for name in CONTROLS}
+    clock = replies.get("/mpciml/clock") or []
+    status = str(clock[0]) if clock else "-"
+    running = mode == "playing" or status == "running"
+    no_clock = _one(replies, "clock") == "needs-clock" or status == "off"
+    chosen = _one(replies, "set") is not None
+    stop = "stop Live first" if running else None
+    needs = "no set chosen" if not chosen else "start the engine with --clock" if no_clock else None
+    return {
+        "set": _can(stop or (None if _set_names(replies) else "no set files in sets/")),
+        "role": _can(stop),
+        "learn-start": _can(needs or stop),
+        "resend": _can(needs or (None if running else "start Live first")),
+    }
+
+
+def _can(why: str | None) -> dict[str, Any]:
+    return {"ok": why is None, "why": why or ""}
+
+
+def control(replies: Replies, name: str, args: Sequence[Any]) -> tuple[str, list[int | str]]:
+    """The address and arguments of the control `name` with `args`, checked against the
+    replies kept: `set <name>`, `role <pad 1-14> <role>`, `learn-start <variant>
+    <level-or-break>` or `resend`; raises `ValueError` for anything else."""
+    if name not in CONTROLS:
+        raise ValueError(f"not a control the screen sends: {name!r}")
+    args = list(args)
+    count = {"set": 1, "role": 2, "learn-start": 2, "resend": 0}[name]
+    if len(args) != count:
+        raise ValueError(f"{name} takes {count} arguments, got {len(args)}")
+    if name == "set":
+        if args[0] not in _set_names(replies):
+            raise ValueError(f"no set named {args[0]!r}")
+    elif name == "role":
+        pad, role = args
+        if isinstance(pad, bool) or not isinstance(pad, int) or pad not in ROLE_PADS:
+            raise ValueError(f"expected a pad 1-{ROLE_PADS[-1]}, got {pad!r}")
+        if role not in _KINDS:
+            raise ValueError(f"expected one of {', '.join(_KINDS)}, got {role!r}")
+    elif name == "learn-start":
+        variant, place = args
+        if variant not in [v["name"] for v in _variants(replies)]:
+            raise ValueError(f"no variant named {variant!r}")
+        if place not in _places(replies):
+            raise ValueError(f"no level or break named {place!r}")
+    return _PREFIX + name, args
