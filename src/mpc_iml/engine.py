@@ -22,13 +22,18 @@ a scheduler for notes on the `mpc-iml` port, and plays a test pattern on
 and notes sent at once (#138). Protocol 1.5 (ADR 0009) adds preset state replies: a
 preset with a `state` hook has its state sent under `/mpciml/preset/<name>/…` after
 `preset/load`, in the full state, after each of its controls, and when it asks with
-`ClockAccess.report()`.
+`ClockAccess.report()`. Protocol 1.6 (ADR 0018, #335) adds `/mpciml/input`: whether
+the MPC is read (`ok` and the port), waited for (`waiting` and the text looked for),
+or a recording is replayed (`replay -`).
 
 Start it with `python -m mpc_iml.engine <data folder>`. The engine only writes inside
 that folder: `examples/save` writes `<data folder>/<name>.jsonl`.
 
 Gesture input is read continuously from one event source (the MPC, or a recording
-with `--replay`), so the pad state is known before `record/start`. Recording keeps
+with `--replay`), so the pad state is known before `record/start`. The engine starts
+without the MPC and waits for it: the live source looks for the port about once a
+second, opens it when it appears, and when it is unplugged releases the pads that
+were down and waits again, on one time base (#335). Recording keeps
 the frames between `record/start` and `record/stop` as examples with the current
 class or targets. The example set is also kept as one recording (ADR 0002 format)
 for `examples/save`: each recorded frame is written as the MIDI events that give its
@@ -110,9 +115,9 @@ __all__ = [
     "run",
 ]
 
-PROTOCOL_VERSION = (1, 5)
+PROTOCOL_VERSION = (1, 6)
 """Control protocol version `(major, minor)` (ADR 0004; 1.1 in ADR 0005; 1.2 in ADR 0006;
-1.3 in ADR 0007; 1.4 in ADR 0008; 1.5 in ADR 0009)."""
+1.3 in ADR 0007; 1.4 in ADR 0008; 1.5 in ADR 0009; 1.6 in ADR 0018)."""
 
 CONTROL_PORT = 6450
 """Default port the engine listens on for control messages."""
@@ -263,7 +268,8 @@ class Engine:
     `clock_backend` makes its backend (tests pass a fake). Scheduled notes go out
     `clock_lead_ms` early, on the preset's first MIDI output, or on a port of their
     own (`mpc-iml`, or `midi_port`) when the preset has none; with `clock`,
-    `start()` opens that port, before the DAW plays (#318).
+    `start()` opens that port, before the DAW plays (#318). A `LiveSource` source is
+    opened by `start()`, and its status changes are sent as `/mpciml/input` (#335).
     """
 
     def __init__(
@@ -396,11 +402,15 @@ class Engine:
 
     def start(self) -> None:
         """Create the data folder, open the port for notes (with a clock input and a
-        preset without a MIDI output, #318), open the clock input, bind the control
-        port and start reading input. Raises when the clock input cannot be opened."""
+        preset without a MIDI output, #318), open a live source (#335), open the clock
+        input, bind the control port and start reading input. Raises when the clock
+        input cannot be opened."""
         self.data_dir.mkdir(parents=True, exist_ok=True)
         self._started = True
         self._open_note_port()
+        if isinstance(self._source, LiveSource):
+            self._source.listen(self._input_changed)
+            self._source.open()
         if self._clock is not None:
             clock_input = ClockInput(self._on_clock_message, self._clock_port, self._clock_backend)
             clock_input.open()
@@ -885,6 +895,21 @@ class Engine:
         self._report_trained(always=True)
         self._send_clock(self._clock.state() if self._clock is not None else off_state())
         self._preset_state()
+        self._input()
+
+    def _input(self) -> None:
+        """`/mpciml/input <status> <text>` (ADR 0018): `ok` and the open port, `waiting`
+        and the text looked for, or `replay -` for any other source; nothing without
+        a source."""
+        source = self._source
+        if isinstance(source, LiveSource):
+            self._send("input", *source.status)
+        elif source is not None:
+            self._send("input", "replay", "-")
+
+    def _input_changed(self, status: str, text: str) -> None:
+        """The live source found or lost the MPC (on its looking thread)."""
+        self._send("input", status, text)
 
     def _preset_state(self) -> None:
         """The active preset's state replies, `/mpciml/preset/<name>/<reply> <args…>`
@@ -1419,12 +1444,7 @@ def run(args: argparse.Namespace, on_started: Callable[["Engine"], None] | None 
     if args.replay:
         source = ReplaySource(args.replay, realtime=True)
     else:
-        source = LiveSource(port_match=args.port)
-        try:
-            source.open()
-        except Exception as error:
-            print(f"error: {error}", file=sys.stderr)
-            return 1
+        source = LiveSource(port_match=args.port, wait=True)
     try:
         engine = Engine(
             args.data,

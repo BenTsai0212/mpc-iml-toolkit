@@ -74,8 +74,8 @@ EXPECTED = [
 ]
 
 
-def test_the_protocol_is_1_5() -> None:
-    assert PROTOCOL_VERSION == (1, 5)
+def test_the_protocol_is_1_6() -> None:
+    assert PROTOCOL_VERSION == (1, 6)
 
 
 def test_full_state_ends_with_the_preset_state_after_clock(start: Any) -> None:
