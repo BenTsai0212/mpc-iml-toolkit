@@ -16,10 +16,12 @@ Until 1.0, interfaces may still change between 0.x releases.
 - The screen of `play-set` (#330, ADR 0017, RFC 0007 step 5):
   `python -m mpc_iml.screen` (`--port`, `--engine-port`, `--reply-port`,
   `--no-browser`) is a front end beside the engine that serves a page on `127.0.0.1`
-  only and controls nothing. Its page **Play** shows what the band hears, the map of
-  the set, the drums against the home bar, the meter and the take; the pages **Pads**
-  and **Live** (#338) show the pads and their roles, and the connections and the
-  scenes with their notes. See `docs/screen.md`.
+  only. Its page **Play** shows what the band hears, the map of the set, the drums
+  against the home bar, the meter and the take; the pages **Pads** and **Live** (#338)
+  show the pads and their roles, and the connections and the scenes with their notes.
+  Behind a switch, **Pads** changes the role of a pad and **Live** chooses the set,
+  sends the start of a cell for mapping and resends (#340); settings are still sent
+  as commands. See `docs/screen.md`.
 - The state of `play-set` for a screen (#328, #331, #334, ADR 0016 amendment): the
   map of the chosen set, the bar being played and its hits so far, the home bar, what
   the band hears and how sure, and the hits of every pad, sent after every pad hit

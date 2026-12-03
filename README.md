@@ -23,19 +23,21 @@ the phrase it begins.
 of your own with a set file that describes it.
 
 **Start it**, after preparing the set: the engine with the preset `play-set` and the
-MIDI clock in one terminal; then, in a second terminal, choose your set (`my-set` is
-the name of its file) and start the screen:
+MIDI clock in one terminal, then the screen in a second terminal:
 
 ```bash
 uv run mpc-iml --no-patch --preset play-set --clock
 ```
 
 ```bash
-uv run python -c "from pythonosc.udp_client import SimpleUDPClient; SimpleUDPClient('127.0.0.1', 6450).send_message('/mpciml/preset/play-set/set', 'my-set')"
+uv run python -m mpc_iml.screen
 ```
 
+Then choose your set (`my-set` is the name of its file): on the screen's **Live**
+page, turn on **Set up** and click its name. Or send the control from a terminal:
+
 ```bash
-uv run python -m mpc_iml.screen
+uv run python -c "from pythonosc.udp_client import SimpleUDPClient; SimpleUDPClient('127.0.0.1', 6450).send_message('/mpciml/preset/play-set/set', 'my-set')"
 ```
 
 The guide [docs/play-set.md](docs/play-set.md) takes you from an empty Live set to
@@ -43,7 +45,8 @@ playing: the scenes, the set file, connecting Live, playing, the screen, and wha
 do when the band does not follow.
 
 The repository also holds the toolkit this is built on: the IML loop (record
-examples, train, run) and its presets `demo`, `pressure` and `ensemble`; see
+examples, train, run) and its presets `demo` and `pressure`, and beside it the preset
+`ensemble`, which plays by rules and by what it is shown while you play; see
 [The toolkit underneath](#the-toolkit-underneath).
 
 ## The toolkit underneath
@@ -686,8 +689,9 @@ The full guide is in [docs/ensemble.md](docs/ensemble.md):
 The built-in preset `play-set` ([RFC 0007](docs/rfcs/0007-a-set-to-play-through.md))
 plays a set in Live from the drums; the guide is [docs/play-set.md](docs/play-set.md).
 Its screen, a page on your computer that shows what
-the band hears and where it goes, is started beside the engine with
-`uv run python -m mpc_iml.screen`: see [docs/screen.md](docs/screen.md).
+the band hears and where it goes, and behind a switch chooses the set, maps the
+scenes, resends and changes the role of a pad (#340), is started beside the engine
+with `uv run python -m mpc_iml.screen`: see [docs/screen.md](docs/screen.md).
 
 ## Ableton Live starter set
 

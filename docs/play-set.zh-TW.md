@@ -168,8 +168,18 @@ uv run mpc-iml --no-patch --preset play-set --clock
 ```
 
 engine 開兩個 MIDI port，在 Live 中顯示為 output `mpc-iml clock`（Live 把 clock 送到這
-裡）與 input `mpc-iml`（start 從這裡進來）。engine 啟動時 MPC Sample 必須已經連接並開
-機。要保留每次執行，加上 `--takes mpc-iml-data/takes`（見[執行 engine](../README.zh-TW.md#執行-engine)）。
+裡）與 input `mpc-iml`（start 從這裡進來）。MPC Sample 在 engine 之前或之後連接、開機
+都可以：沒有它時 engine 印出 `MPC input: … waiting for one`，大約每秒找一次，讀到時印出
+`MPC input: reading …`。要保留每次執行，加上 `--takes mpc-iml-data/takes`（見[執行 engine](../README.zh-TW.md#執行-engine)）。
+
+**啟動畫面**，在第二個終端機（畫面顯示什麼見第 5 步）：
+
+```bash
+uv run python -m mpc_iml.screen
+```
+
+它印出網頁的位址 `http://127.0.0.1:6452/`，並在瀏覽器開啟。以這個位址開啟網頁，不要用
+`localhost`：設定用的按鈕只在這個位址有作用。畫面重新啟動後，重新載入網頁。
 
 **在 Live 中**，打開 Settings > Link, Tempo & MIDI 的 MIDI Ports 表格：
 
@@ -179,20 +189,22 @@ engine 開兩個 MIDI port，在 Live 中顯示為 output `mpc-iml clock`（Live
 
 Live 會記住這些設定。如果 Live 比 engine 先開，把 port 關掉再打開（或重新啟動 Live）。
 
-**選擇 set。** engine 在 port 6450 接收 OSC 控制訊息；這個指令送出控制項 `set` 與你的
-set 檔名稱（Live 必須停止）：
+**選擇 set**（Live 必須停止）。在畫面的 **Live** 頁打開 **Set up**，在 **Set** 下點你的
+set 名稱。或從終端機：engine 在 port 6450 接收 OSC 控制訊息，這個指令送出控制項 `set` 與
+你的 set 檔名稱：
 
 ```bash
 uv run python -c "from pythonosc.udp_client import SimpleUDPClient; SimpleUDPClient('127.0.0.1', 6450).send_message('/mpciml/preset/play-set/set', 'my-set')"
 ```
 
-`play-set` 的每個控制項都以同樣方式送出：位址 `/mpciml/preset/play-set/<控制項>` 與
-它的值。畫面（第 5 步）顯示已選擇的 set，沒有選擇時顯示可以選的名稱。每次啟動 engine
-之後都要再選一次。
+`play-set` 的每個控制項都可以同樣方式送出：位址 `/mpciml/preset/play-set/<控制項>` 與
+它的值。畫面顯示已選擇的 set，沒有選擇時顯示可以選的名稱。每次啟動 engine 之後都要再
+選一次。
 
 **把每個 scene 對應到它的 note。** Live 停止時進入 MIDI Map Mode（Live 右上角的
-**MIDI** 按鈕），點一個 scene 的啟動按鈕，再以控制項 `learn-start <variant> <level>`
-送出那一格的 start：
+**MIDI** 按鈕），點一個 scene 的啟動按鈕。再送出那一格的 start：在畫面的 **Live** 頁打開
+**Set up**，在 **Scenes in Live** 中點那一格的 **Map**；或從終端機送出控制項
+`learn-start <variant> <level>`：
 
 ```bash
 uv run python -c "from pythonosc.udp_client import SimpleUDPClient; SimpleUDPClient('127.0.0.1', 6450).send_message('/mpciml/preset/play-set/learn-start', ['home', 'verse'])"
@@ -234,8 +246,8 @@ level 開始。這第一個 start 不由 engine 送出。
   在那裡被讀成 fill，樂團先上一個 level。
 - 一次一個變化：同時要求 level 與 variant 時，先換 level，variant 等下一個樂句。
 
-設定在兩次演奏之間、Live 停止時，以與 `set` 相同的指令修改，例如控制項 `down` 設為
-`sparse`：
+設定在兩次演奏之間、Live 停止時，以與 `set` 類似的指令修改（畫面不送設定），例如控制項
+`down` 設為 `sparse`：
 
 ```bash
 uv run python -c "from pythonosc.udp_client import SimpleUDPClient; SimpleUDPClient('127.0.0.1', 6450).send_message('/mpciml/preset/play-set/down', 'sparse')"
@@ -243,23 +255,18 @@ uv run python -c "from pythonosc.udp_client import SimpleUDPClient; SimpleUDPCli
 
 這樣送出的設定維持到你再次選擇 set 為止，選擇 set 時套用檔案的設定。`shift-ms`（-100
 到 100，預設 0）不在 set 檔中：hit 被讀得太早時，它把每個 hit 當作晚那麼多 ms 到達。
-`role <pad> <kick|snare|hat|other>` 改變一個 pad 的部分，直到再次選擇 set。Live 播放的
-scene 與樂團所在的不同時（你手動啟動了某個 scene），控制項 `resend`（Live 播放時）送出
-樂團所在那一格的 start。
+一個 pad 的部分可以改變，直到再次選擇 set：在畫面的 **Pads** 頁打開 **Edit roles**，點
+pad，再點 Kick、Snare、Hat 或 Free；或送出控制項 `role <pad> <kick|snare|hat|other>`。
+Live 播放的 scene 與樂團所在的不同時（你手動啟動了某個 scene），在 Live 播放時送出樂團
+所在那一格的 start：打開 **Set up** 的 **Live** 頁上的 **Resend**，或控制項 `resend`。
 
 ## 5. 畫面
 
-畫面是電腦上的一個網頁，顯示樂團從你的鼓聽到什麼、往哪裡去。在 engine 旁的第二個
-終端機啟動：
-
-```bash
-uv run python -m mpc_iml.screen
-```
-
-它在瀏覽器開啟 `http://127.0.0.1:6452/`。它有三頁：**Play**（樂團聽到什麼、set 的地圖與
+畫面（第 3 步啟動）是電腦上的一個網頁，顯示樂團從你的鼓聽到什麼、往哪裡去。它有三頁：**Play**（樂團聽到什麼、set 的地圖與
 樂團所在和要去的位置、你的鼓與 home 小節的比較、meter）、**Pads**（十六個 pad 與各自的
-角色）與 **Live**（各項連接，以及 scene 與它們的 note）；按 1、2、3 切換。它只顯示：set、
-設定與角色以上面的指令選擇。
+角色）與 **Live**（各項連接，以及 scene 與它們的 note）；按 1、2、3 切換。Play 只顯示。Pads
+與 Live 也可以設定，在開關 **Edit roles** 與 **Set up** 之後（每次載入網頁時都是關閉的）：
+pad 的角色、set、每個 scene 的對應與 resend，如第 3、4 步。設定以指令送出。
 
 畫面是一個前端，和 Pure Data patch 一樣：一次只能開一個前端，所以 engine 以
 `--no-patch` 啟動。送出控制項的指令不是前端，畫面開著時也可以送。詳細內容見
@@ -277,7 +284,7 @@ slow/verse (move); start note 38; meter 0; read K … S … H …; offset -12 ms
 | 沒有 clock | Live 頁的 Clock from Live：waiting、stopped、lost，或「the engine was started without --clock」；終端機的 `play-set: needs MIDI clock (start the engine with --clock); nothing is sent` 或 `MIDI clock lost` | 以 `--clock` 啟動 engine。在 Live 中為 `mpc-iml clock` 開啟 Sync、Clock Type 設為 Song；Live 先開時，把 port 關掉再打開。按 Play。 |
 | 沒有 set | Play 頁顯示「No set chosen」與可選的名稱；Live 頁的 Set：「none chosen」，有檔案被略過時為琥珀色；終端機的 `play-set: skipped a set file: …` | 再選一次 set（engine 重新啟動後不會保留）。以 `python -m mpc_iml.sets check` 檢查被略過的檔案，再重新啟動 engine。 |
 | 速度 | Live 頁的 Tempo：Live 與 set 的速度，相差超過半個 BPM 時為琥珀色 | 把 Live 的速度設成 set 的速度。engine 依 Live 的小節放置你的 hit。 |
-| 對應 | 終端機顯示 `start note 38`，樂團（Play、Live 頁）已在新的格子，但 Live 仍播放原來的 scene | 以 `learn-start` 重新對應這個 scene（Live 停止時）。確認 input `mpc-iml` 的 Remote 已開啟，以及 set 的 `channel`。Live 與樂團不一致時，在 Live 播放時送出 `resend`。 |
-| 控制器在 engine 之後才開機 | engine 以 `error: no MIDI input port contains 'MPC'; available: …` 停止；或 Pads 頁沒有任何 pad 亮起，Live 頁的 MPC pads in 顯示「no hit yet」 | 打開 MPC Sample，再重新啟動 engine 並再選一次 set。若在 engine 執行中關機又開機，重新啟動 engine。 |
-| 樂團聽到別的東西 | Play 頁的「The band hears」與「Last bar」；Pads 頁的 kick、snare 與 hat 是哪些 pad；終端機的 `read K … S … H …` | 對照 pad 與角色（set 檔的 `roles`，或控制項 `role`）。不是從 home groove 開始時，在 set 檔寫明 `home`。hit 被讀早一個 step 時，試試 `shift-ms`。 |
+| 對應 | 終端機顯示 `start note 38`，樂團（Play、Live 頁）已在新的格子，但 Live 仍播放原來的 scene | 重新對應這個 scene（Live 停止時）：打開 **Set up** 的 Live 頁上的 **Map**，或 `learn-start`。確認 input `mpc-iml` 的 Remote 已開啟，以及 set 的 `channel`。Live 與樂團不一致時，在 Live 播放時再送一次 start：Live 頁的 **Resend**，或 `resend`。 |
+| 沒有讀到控制器 | 終端機顯示 `MPC input: … waiting for one` 或 `is gone`；Pads 頁沒有任何 pad 亮起，Live 頁的 MPC pads 顯示 engine 在等什麼 | 檢查 USB 線與 MPC Sample 是否開機。engine 大約每秒找一次，讀到時印出 `MPC input: reading …`；set 與地圖都維持原樣。MPC 開著卻一直在等時，從它印出的輸入清單找到 MPC 的名稱，以 `--port <part of that name>` 啟動 engine（<part of that name> 換成名稱的一部分）。 |
+| 樂團聽到別的東西 | Play 頁的「The band hears」與「Last bar」；Pads 頁的 kick、snare 與 hat 是哪些 pad；終端機的 `read K … S … H …` | 對照 pad 與角色（set 檔的 `roles`；Pads 頁的 **Edit roles**，或控制項 `role`）。不是從 home groove 開始時，在 set 檔寫明 `home`。hit 被讀早一個 step 時，試試 `shift-ms`。 |
 | 樂團從別的地方開始 | 畫面上的小節不是從 0 開始 | 停止 Live，把 arrangement 移到開頭，再啟動 home 的 scene。 |

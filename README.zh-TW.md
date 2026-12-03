@@ -18,25 +18,29 @@ pattern 在開始後 3 到 6 個小節得到回應，取決於它從樂句的哪
 Ableton Live（任何版本），以及你自己的 Live set 與描述它的 set 檔。
 
 **啟動**，在準備好 set 之後：在一個終端機以 preset `play-set` 與 MIDI clock 啟動
-engine；再在第二個終端機選擇你的 set（`my-set` 是它的檔名）並啟動畫面：
+engine，再在第二個終端機啟動畫面：
 
 ```bash
 uv run mpc-iml --no-patch --preset play-set --clock
 ```
 
 ```bash
-uv run python -c "from pythonosc.udp_client import SimpleUDPClient; SimpleUDPClient('127.0.0.1', 6450).send_message('/mpciml/preset/play-set/set', 'my-set')"
+uv run python -m mpc_iml.screen
 ```
 
+接著選擇你的 set（`my-set` 是它的檔名）：在畫面的 **Live** 頁打開 **Set up**，點它的
+名稱。或從終端機送出控制項：
+
 ```bash
-uv run python -m mpc_iml.screen
+uv run python -c "from pythonosc.udp_client import SimpleUDPClient; SimpleUDPClient('127.0.0.1', 6450).send_message('/mpciml/preset/play-set/set', 'my-set')"
 ```
 
 指南 [docs/play-set.zh-TW.md](docs/play-set.zh-TW.md) 帶你從空的 Live set 走到演奏：
 scene、set 檔、連接 Live、演奏、畫面，以及樂團沒有跟上時怎麼辦。
 
 本 repository 也包含這一切所依據的工具包：IML 循環（錄製範例、訓練、執行）與它的
-preset `demo`、`pressure` 與 `ensemble`；見[底層的工具包](#底層的工具包)。
+preset `demo` 與 `pressure`，以及在它旁邊、依規則與演奏中你示範的內容演奏的 preset
+`ensemble`；見[底層的工具包](#底層的工具包)。
 
 ## 底層的工具包
 
@@ -520,7 +524,8 @@ uv run python -m mpc_iml.webdemo
 
 內建的 preset `play-set`（[RFC 0007](docs/rfcs/0007-a-set-to-play-through.md)）以鼓演奏 Live 中的 set；
 指南見 [docs/play-set.zh-TW.md](docs/play-set.zh-TW.md)。
-它的畫面是電腦上的一個網頁，顯示樂團聽到什麼、往哪裡去，在 engine 旁以
+它的畫面是電腦上的一個網頁，顯示樂團聽到什麼、往哪裡去，並在開關之後選擇 set、對應
+scene、resend 與改變 pad 的角色（#340），在 engine 旁以
 `uv run python -m mpc_iml.screen` 啟動：見 [docs/screen.md](docs/screen.md)（英文）。
 
 ## Ableton Live 入門 set

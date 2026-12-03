@@ -181,9 +181,21 @@ uv run mpc-iml --no-patch --preset play-set --clock
 ```
 
 The engine opens two MIDI ports, which Live lists as an output `mpc-iml clock` (Live
-sends its clock there) and an input `mpc-iml` (the starts arrive there). It needs the MPC Sample
-connected and switched on when it starts. To keep each run, add `--takes
+sends its clock there) and an input `mpc-iml` (the starts arrive there). The MPC
+Sample may be connected and switched on before or after: without it the engine
+prints `MPC input: … waiting for one`, looks about once a second, and prints `MPC
+input: reading …` when it reads it. To keep each run, add `--takes
 mpc-iml-data/takes` (see [Run the engine](../README.md#run-the-engine)).
+
+**Start the screen** in a second terminal (step 5 says what it shows):
+
+```bash
+uv run python -m mpc_iml.screen
+```
+
+It prints the address of its page, `http://127.0.0.1:6452/`, and opens it in the
+browser. Open the page at that address, not at `localhost`: the buttons that set up
+answer only there. After the screen restarts, reload the page.
 
 **In Live**, open Settings > Link, Tempo & MIDI, in the MIDI Ports table:
 
@@ -194,22 +206,25 @@ mpc-iml-data/takes` (see [Run the engine](../README.md#run-the-engine)).
 Live keeps these settings. If Live was opened before the engine, turn the ports off
 and on again (or restart Live).
 
-**Choose the set.** The engine takes controls as OSC messages on port 6450; this
-command sends the control `set` with the name of your set file (Live must be
-stopped):
+**Choose the set** (Live must be stopped). On the screen's **Live** page, turn on
+**Set up** and click the name of your set under **Set**. Or, from a terminal: the
+engine takes controls as OSC messages on port 6450, and this command sends the control
+`set` with the name of your set file:
 
 ```bash
 uv run python -c "from pythonosc.udp_client import SimpleUDPClient; SimpleUDPClient('127.0.0.1', 6450).send_message('/mpciml/preset/play-set/set', 'my-set')"
 ```
 
-Every control of `play-set` is sent the same way: the address
-`/mpciml/preset/play-set/<control>` and its values. The screen (step 5) shows the set
-that is chosen, or, when none is, the names it can choose from. Choose it again
-after each start of the engine.
+Every control of `play-set` can be sent the same way: the address
+`/mpciml/preset/play-set/<control>` and its values. The screen shows the set that is
+chosen, or, when none is, the names it can choose from. Choose it again after each
+start of the engine.
 
 **Map each scene to its note.** With Live stopped, enter MIDI Map Mode (the **MIDI**
-button at the top right of Live), click the launch button of a scene, and send the
-start of that cell with the control `learn-start <variant> <level>`:
+button at the top right of Live) and click the launch button of a scene. Then send
+the start of that cell: on the screen's **Live** page with **Set up** on, click
+**Map** on that cell under **Scenes in Live**; or, from a terminal, send the control
+`learn-start <variant> <level>`:
 
 ```bash
 uv run python -c "from pythonosc.udp_client import SimpleUDPClient; SimpleUDPClient('127.0.0.1', 6450).send_message('/mpciml/preset/play-set/learn-start', ['home', 'verse'])"
@@ -260,8 +275,8 @@ phrase, and Live launches the scene at the next bar line.
 - One change at a time: when a level and a variant are both asked for, the level goes
   first and the variant waits for the next phrase.
 
-Settings are changed between takes, with Live stopped, by the same command as `set`,
-for example the control `down` with `sparse`:
+Settings are changed between takes, with Live stopped, by a command like the one for
+`set` (the screen does not send them), for example the control `down` with `sparse`:
 
 ```bash
 uv run python -c "from pythonosc.udp_client import SimpleUDPClient; SimpleUDPClient('127.0.0.1', 6450).send_message('/mpciml/preset/play-set/down', 'sparse')"
@@ -270,26 +285,24 @@ uv run python -c "from pythonosc.udp_client import SimpleUDPClient; SimpleUDPCli
 A setting sent this way lasts until you choose the set again, which applies the
 file's settings. `shift-ms` (-100 to 100, default 0) is not in the set file: if your
 hits are read early, it places every hit as if it had arrived that many ms later.
-`role <pad> <kick|snare|hat|other>` changes the part of one pad until you choose the
-set again. When Live plays another scene than the band is in (you launched one by
-hand), the control `resend` (while Live plays) sends the start of the cell the band
-is in.
+The part of one pad changes until you choose the set again: on the screen's **Pads**
+page, turn on **Edit roles**, click the pad, then Kick, Snare, Hat or Free; or send
+the control `role <pad> <kick|snare|hat|other>`. When Live plays another scene than
+the band is in (you launched one by hand), send the start of the cell the band is in
+while Live plays: **Resend** on the **Live** page with **Set up** on, or the control
+`resend`.
 
 ## 5. The screen
 
-The screen is a page on your computer that shows what the band hears from your drums
-and where it is going. Start it in a second terminal, beside the engine:
-
-```bash
-uv run python -m mpc_iml.screen
-```
-
-It opens `http://127.0.0.1:6452/` in the browser. It has three pages: **Play** (what
+The screen, started in step 3, is a page on your computer that shows what the band
+hears from your drums and where it is going. It has three pages: **Play** (what
 the band hears, the map of the set with where the band is and where it goes, your
 drums against your home bar, the meter), **Pads** (the sixteen pads and what each is)
 and **Live** (the connections and the scenes with their notes); keys 1, 2 and 3 switch
-between them. It only shows: sets, settings and roles are chosen with the commands
-above.
+between them. Play only shows. Pads and Live can also set up, behind the switches
+**Edit roles** and **Set up** (off whenever the page loads): the role of a pad, the
+set, the mapping of each scene and resend, as in steps 3 and 4. Settings are sent as
+commands.
 
 The screen is a front end, like the Pure Data patch: only one front end runs at a
 time, which is why the engine starts with `--no-patch`. The commands that send
@@ -310,7 +323,7 @@ connection with a light.
 | No clock | Live page, Clock from Live: waiting, stopped, lost, or "the engine was started without --clock"; in the terminal `play-set: needs MIDI clock (start the engine with --clock); nothing is sent` or `MIDI clock lost` | Start the engine with `--clock`. In Live, Sync on for `mpc-iml clock`, Clock Type Song; if Live was opened first, turn the port off and on. Press Play. |
 | No set | Play shows "No set chosen" with the names there are; Live page, Set: "none chosen", amber when files were skipped; in the terminal `play-set: skipped a set file: …` | Choose the set again (it is not kept when the engine restarts). Check a skipped file with `python -m mpc_iml.sets check`, then restart the engine. |
 | The tempo | Live page, Tempo: Live's and the set's, amber when they differ by more than half a BPM | Set Live's tempo to the set's. The engine places your hits on Live's bars. |
-| The mapping | The terminal says `start note 38` and the band (Play, Live page) is in the new cell, but Live plays the old scene | Map the scene again with `learn-start` (Live stopped). Check Remote on for the input `mpc-iml` and the set's `channel`. If Live and the band disagree, send `resend` while Live plays. |
-| The controller switched on after the engine | The engine stopped with `error: no MIDI input port contains 'MPC'; available: …`; or the Pads page lights nothing and Live page, MPC pads in, says "no hit yet" | Switch the MPC Sample on, then start the engine again and choose the set again. If it was switched off and on while the engine ran, restart the engine. |
-| The band hears something else | Play: "The band hears" and "Last bar"; Pads: which pads are the kick, the snare and the hats; the terminal: `read K … S … H …` | Check the pads against the roles (`roles` in the set file, or the control `role`). Name `home` in the set file if you do not begin with your home groove. If the hits are read a step early, try `shift-ms`. |
+| The mapping | The terminal says `start note 38` and the band (Play, Live page) is in the new cell, but Live plays the old scene | Map the scene again (Live stopped): **Map** on the Live page with **Set up** on, or `learn-start`. Check Remote on for the input `mpc-iml` and the set's `channel`. If Live and the band disagree, send the start again while Live plays: **Resend** on the Live page, or `resend`. |
+| The controller is not read | The terminal says `MPC input: … waiting for one` or `is gone`; the Pads page lights nothing and the Live page, MPC pads, says what the engine waits for | Check the USB cable and that the MPC Sample is on. The engine looks about once a second and prints `MPC input: reading …` when it reads it; the set and the map stay as they were. If it keeps waiting while the MPC is on, find the MPC's name in the list of inputs it printed and start the engine with `--port <part of that name>`. |
+| The band hears something else | Play: "The band hears" and "Last bar"; Pads: which pads are the kick, the snare and the hats; the terminal: `read K … S … H …` | Check the pads against the roles (`roles` in the set file; **Edit roles** on the Pads page, or the control `role`). Name `home` in the set file if you do not begin with your home groove. If the hits are read a step early, try `shift-ms`. |
 | The band began somewhere else | The bar on the screen does not start at 0 | Stop Live, put the arrangement at its start and launch the home scene again. |
