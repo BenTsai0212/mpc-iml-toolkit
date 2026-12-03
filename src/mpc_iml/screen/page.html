@@ -1,0 +1,347 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>play-set screen</title>
+<style>
+:root {
+  /* One instrument faceplate at 16:9 that scales as a whole: an amber display for what the band hears, a clip grid for where it is, backlit pads for the drums, LED meters underneath. */
+  --desk: #0b0b0d;
+  --face: #26272c;
+  --inset: #141518;
+  --edge: #3f424a;
+  --text: #cfd1d8;
+  --dim: #80848f;
+  --amber: #ffb23e;
+  --lcd: #17110a;
+  --white: #f3f1ea;
+  --home: #d8c6a0;
+  --varied: #ff8a65;
+  --dub: #a394ff;
+  --house: #56d3c2;
+  --down: #7fb2ff;
+  --other: #80848f;
+  --label: "Arial Narrow", "Helvetica Neue", Arial, sans-serif;
+  --mono: ui-monospace, Menlo, Consolas, monospace;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body { background: var(--desk); color: var(--text); font-family: var(--label); display: grid; place-items: center; padding: 12px 16px; }
+.wrap { width: 100%; overflow-x: auto; }
+.device { container-type: inline-size; width: min(100%, calc((100vh - 24px) * 16 / 9)); min-width: 680px; aspect-ratio: 16 / 9; margin: 0 auto; }
+.panel {
+  font-size: 1.25cqw; width: 100%; height: 100%; display: grid; grid-template-rows: 3.8em minmax(0, 1fr) 4.4em;
+  background: linear-gradient(#2c2d33, #222327); border: 1px solid #4a4d55; border-radius: 0.9em;
+  box-shadow: 0 1.4em 3.5em rgba(0, 0, 0, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.07); overflow: hidden;
+}
+h1, h2, p { margin: 0; }
+.lab { font-size: 0.82em; font-weight: 600; letter-spacing: 0.14em; text-transform: uppercase; color: var(--dim); }
+.top { display: flex; align-items: center; gap: 1em; padding: 0 1.2em; border-bottom: 1px solid #17181b; box-shadow: 0 1px 0 rgba(255, 255, 255, 0.04); }
+h1 { font-size: 1.55em; font-weight: 700; letter-spacing: 0.16em; color: var(--white); }
+h1 span { color: var(--amber); }
+.box { display: flex; align-items: baseline; gap: 0.6em; background: var(--inset); border: 1px solid #000; border-radius: 0.35em; padding: 0.3em 0.75em; box-shadow: inset 0 0.15em 0.4em rgba(0, 0, 0, 0.7); }
+.box b { font-family: var(--mono); font-weight: 400; font-size: 1.05em; color: var(--amber); text-transform: uppercase; white-space: nowrap; }
+.grow { flex: 1; }
+.leds { display: flex; gap: 0.4em; align-items: center; }
+.led { width: 0.75em; height: 0.75em; border-radius: 50%; background: #3a3c42; box-shadow: inset 0 -0.1em 0.15em rgba(0, 0, 0, 0.6); }
+.led.on { background: var(--t, var(--amber)); box-shadow: 0 0 0.7em var(--t, var(--amber)); }
+.phrase .led:last-child { outline: 1px solid #5b5f69; outline-offset: 0.15em; }
+.body { padding: 1em 1.2em; min-height: 0; }
+.page { display: grid; gap: 1em; height: 100%; min-height: 0; }
+.page.playpage { grid-template-columns: 47em minmax(0, 1fr); grid-template-rows: 15.5fr 17fr; }
+.box.sm { padding: 0.1em 0.6em; font-size: 0.86em; }
+.mod { background: #1d1e22; border: 1px solid #111214; border-radius: 0.6em; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04); padding: 0.9em 1.1em; min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 0.7em; }
+.modhead { display: flex; justify-content: space-between; align-items: center; gap: 1em; }
+.lcd {
+  font-family: var(--mono); color: var(--amber); text-transform: uppercase; background: var(--lcd);
+  background-image: repeating-linear-gradient(0deg, rgba(0, 0, 0, 0.22) 0 1px, transparent 1px 3px);
+  border: 1px solid #000; border-radius: 0.6em; box-shadow: inset 0 0 2em rgba(0, 0, 0, 0.85); padding: 1em 1.3em; gap: 0.4em;
+  text-shadow: 0 0 0.6em rgba(255, 178, 62, 0.45);
+}
+.lcd .lab { color: #a87a35; font-family: var(--mono); letter-spacing: 0.1em; }
+.lcd .leds { gap: 0.5em; }
+.lcd .led { background: #3a2a12; width: 1.5em; height: 0.5em; border-radius: 0.2em; }
+.lcd .led.on { background: var(--amber); box-shadow: 0 0 0.7em var(--amber); }
+.say { font-size: 3.7em; line-height: 1; letter-spacing: 0.01em; white-space: nowrap; margin-top: 0.12em; }
+.say.long { font-size: 3em; }
+.saysub { font-size: 1.15em; color: #c98f38; }
+.status { margin-top: auto; font-size: 1.2em; padding: 0.35em 0.6em; border-radius: 0.25em; border: 1px solid #5a3f17; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.status.go { background: var(--amber); color: #17110a; text-shadow: none; border-color: var(--amber); }
+.session { flex: 1; min-height: 0; display: grid; grid-template-rows: auto minmax(0, 1fr) minmax(0, 1fr); gap: 0.45em; }
+.session .head { min-width: 0; padding-top: 0.45em; border-top: 0.3em solid var(--c); font-size: 0.9em; font-weight: 600; letter-spacing: 0.04em; line-height: 1.1; text-transform: uppercase; color: var(--white); }
+.session .head small { display: block; font-family: var(--mono); font-size: 0.72em; font-weight: 400; letter-spacing: 0; text-transform: none; color: var(--dim); padding: 0.25em 0 0.2em; }
+.session .row { align-self: center; }
+.clip { position: relative; overflow: hidden; min-height: 2.6em; white-space: nowrap; text-transform: uppercase; border-radius: 0.3em; background: #131417; border: 1px solid #0b0b0d; display: flex; align-items: center; gap: 0.5em; padding: 0 0.6em; font-family: var(--mono); font-size: 0.9em; color: #4b4e57; box-shadow: inset 0 0.1em 0.3em rgba(0, 0, 0, 0.6); }
+.clip .tri { flex: none; width: 0.8em; height: 0.9em; background: currentColor; clip-path: polygon(0 0, 100% 50%, 0 100%); }
+.clip.at { background: var(--c); color: #14151d; border-color: var(--c); box-shadow: 0 0 1.2em color-mix(in srgb, var(--c) 45%, transparent); }
+.clip.at::after { content: ""; position: absolute; left: 0; bottom: 0; height: 0.35em; width: calc(var(--m, 0) * 12.5%); background: rgba(20, 21, 29, 0.6); }
+.clip.next { color: var(--amber); border-color: var(--amber); }
+@media (prefers-reduced-motion: no-preference) {
+  .clip.next .tri, .clip.next span { animation: blink 0.68s steps(2, jump-none) infinite; }
+  .clip.at.full { animation: breathe 1.36s ease-in-out infinite alternate; }
+}
+@keyframes blink { from { opacity: 1; } to { opacity: 0.25; } }
+@keyframes breathe { from { filter: brightness(0.82); } to { filter: brightness(1.08); } }
+.seq { display: grid; grid-template-columns: 3.6em repeat(16, minmax(0, 1fr)); gap: 0.45em 0.35em; align-items: center; }
+.seq .q { margin-left: 0.4em; }
+.pad { height: 2.75em; border-radius: 0.4em; background: #131417; border: 1px solid #0b0b0d; box-shadow: inset 0 -0.2em 0 rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.05); position: relative; }
+.pad.home { background: #3a372f; }
+.pad.home::after { content: ""; position: absolute; left: 50%; bottom: 0.28em; width: 0.35em; height: 0.35em; margin-left: -0.175em; border-radius: 50%; background: var(--home); opacity: 0.8; }
+.pad.hit { background: var(--white); border-color: var(--white); box-shadow: 0 0 1.1em rgba(243, 241, 234, 0.5); }
+.pad.hit.new { background: var(--amber); border-color: var(--amber); box-shadow: 0 0 1.2em rgba(255, 178, 62, 0.6); }
+.pad.hit::after { display: none; }
+.tags { display: flex; flex-wrap: nowrap; gap: 0.5em; align-items: center; min-height: 1.9em; overflow: hidden; margin-top: auto; }
+.tags span { font-family: var(--mono); font-size: 0.92em; white-space: nowrap; padding: 0.2em 0.65em; border-radius: 0.25em; background: var(--inset); border: 1px solid #000; color: var(--amber); text-transform: uppercase; }
+.tags span.same { color: var(--dim); }
+.tags em { font-style: normal; white-space: nowrap; }
+.key { font-family: var(--mono); font-size: 0.78em; color: var(--dim); text-transform: uppercase; white-space: nowrap; }
+.key i { display: inline-block; width: 0.8em; height: 0.8em; border-radius: 0.2em; vertical-align: -0.05em; margin: 0 0.35em 0 0.9em; }
+.meters { flex-direction: row; gap: 1em; }
+.meter { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: 0.55em; }
+.meter.hold { flex: 0.75 1 0; }
+.val { font-family: var(--mono); font-size: 1.9em; line-height: 1; color: var(--white); }
+.val small { font-size: 0.5em; color: var(--dim); margin-left: 0.4em; text-transform: uppercase; }
+.scope { position: relative; flex: 1; min-height: 0; display: flex; align-items: flex-end; gap: 0.2em; background: var(--inset); border: 1px solid #000; border-radius: 0.35em; padding: 0.4em; box-shadow: inset 0 0.15em 0.5em rgba(0, 0, 0, 0.7); }
+.scope i { flex: 1 1 0; min-width: 0; background: repeating-linear-gradient(to top, #5a5e6a 0 0.3em, transparent 0.3em 0.45em); }
+.scope i.over { background: repeating-linear-gradient(to top, var(--c) 0 0.3em, transparent 0.3em 0.45em); filter: drop-shadow(0 0 0.3em var(--c)); }
+.scope u { position: absolute; left: 0.2em; right: 0.2em; border-top: 1px dashed #8a8e99; text-decoration: none; }
+.scope u::after { content: attr(data-t); position: absolute; right: 0.15em; font-family: var(--mono); font-size: 0.74em; color: var(--c); background: rgba(20, 21, 24, 0.9); padding: 0 0.35em; border-radius: 0.2em; white-space: nowrap; }
+.scope u.up::after { bottom: 0.2em; }
+.scope u.dn::after { top: 0.2em; }
+.cap { font-family: var(--mono); font-size: 0.76em; color: var(--dim); text-transform: uppercase; line-height: 1.3; }
+.holdleds { flex: 1; display: grid; grid-template-columns: repeat(4, 1fr); gap: 0.45em; align-content: center; background: var(--inset); border: 1px solid #000; border-radius: 0.35em; padding: 0.6em; box-shadow: inset 0 0.15em 0.5em rgba(0, 0, 0, 0.7); }
+.holdleds .led { width: auto; height: 1.5em; border-radius: 0.25em; }
+.lane { display: flex; align-items: center; gap: 1em; padding: 0 1.2em; border-top: 1px solid #17181b; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04); min-width: 0; }
+.strip { flex: 1; min-width: 0; display: flex; align-items: flex-end; gap: 1px; height: 2.3em; background: var(--inset); border: 1px solid #000; border-radius: 0.3em; padding: 0.3em 0.4em 0; }
+.strip i { flex: 1 1 0; min-width: 1px; background: var(--c); opacity: 0.35; border-radius: 1px 1px 0 0; }
+.strip i.p { margin-left: 2px; }
+.strip i.done { opacity: 0.8; }
+.strip i.cur { opacity: 1; box-shadow: 0 -0.25em 0 var(--white); }
+.last { flex: 0 0 31em; min-width: 0; font-family: var(--mono); font-size: 0.92em; text-transform: uppercase; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--text); }
+.last b { font-weight: 400; color: var(--c, var(--amber)); }
+.session { grid-auto-flow: row; column-gap: 0.6em; }
+.clip.at span, .clip.next span { font-weight: 700; }
+.link { margin-left: 0.4em; }
+.link.lost { color: var(--varied); }
+.panel.quiet .mod:not(.lcd) { opacity: 0.45; }
+.tags em { color: var(--dim); font-family: var(--mono); font-size: 0.92em; text-transform: uppercase; }
+.last.none { color: var(--dim); }
+</style>
+</head>
+<body>
+<div class="wrap"><div class="device"><div class="panel" id="panel">
+  <div class="top">
+    <h1>PLAY<span>·</span>SET</h1><span class="lab link" id="link"></span>
+    <span class="grow"></span>
+    <div class="box"><span class="lab">BPM</span><b id="bpm">---</b></div>
+    <div class="box"><span class="lab">Bar</span><b id="barno">000</b></div>
+    <div class="leds phrase" id="phrase" title="Bar of the four-bar phrase. The band changes at the start of a phrase."><i class="led"></i><i class="led"></i><i class="led"></i><i class="led"></i></div>
+  </div>
+  <div class="body">
+   <div class="page playpage" id="page-play">
+    <div class="mod lcd">
+      <div class="modhead"><span class="lab">The band hears</span><div class="leds" id="sure"><span class="lab" id="suretext"></span><i class="led"></i><i class="led"></i></div></div>
+      <p class="say" id="say">Listening</p>
+      <p class="saysub" id="saysub"></p>
+      <p class="status" id="status"></p>
+    </div>
+    <div class="mod">
+      <div class="modhead"><span class="lab">The band plays</span><div class="box sm"><span class="lab">Set</span><b id="title">-</b></div></div>
+      <div class="session" id="map"></div>
+    </div>
+    <div class="mod">
+      <div class="modhead"><span class="lab">Your drums</span><span class="key"><i style="background:#3a372f"></i>your groove<i style="background:var(--white)"></i>on it<i style="background:var(--amber)"></i>added</span></div>
+      <div class="seq" id="seq"></div>
+      <div class="tags" id="tags"></div>
+    </div>
+    <div class="mod meters">
+      <div class="meter" style="--c: var(--varied)">
+        <span class="lab">Variation</span>
+        <span class="val" id="awayv">0</span>
+        <div class="scope" id="away"></div>
+        <span class="cap">steps off your groove</span>
+      </div>
+      <div class="meter" style="--c: var(--down)">
+        <span class="lab">Density</span>
+        <span class="val" id="fullv">0</span>
+        <div class="scope" id="full"></div>
+        <span class="cap">hits in the bar</span>
+      </div>
+      <div class="meter hold">
+        <span class="lab">Hold</span>
+        <span class="val" id="holdv">0</span>
+        <div class="holdleds" id="hold"></div>
+        <span class="cap" id="holdcap">bars held</span>
+      </div>
+    </div>
+   </div>
+  </div>
+  <div class="lane">
+    <span class="lab">Take</span>
+    <div class="strip" id="strip"></div>
+    <p class="last" id="last"></p>
+  </div>
+</div></div></div>
+<script>
+"use strict";
+(function () {
+  var COLOURS = ["var(--home)", "var(--varied)", "var(--dub)", "var(--house)", "var(--other)"];
+  function colour(i) { return COLOURS[Math.min(i, COLOURS.length - 1)]; }
+  function $(id) { return document.getElementById(id); }
+  function el(tag, cls, text) {
+    var e = document.createElement(tag);
+    if (cls) { e.className = cls; }
+    if (text !== undefined && text !== null) { e.textContent = text; }
+    return e;
+  }
+  function fill(box, children) {
+    box.replaceChildren.apply(box, children);
+  }
+  function top(v) {
+    $("bpm").textContent = v.tempo === null ? "---" : String(v.tempo);
+    $("barno").textContent = v.bar === null ? "---" : String(v.bar).padStart(3, "0");
+    var leds = $("phrase").children;
+    for (var i = 0; i < leds.length; i++) {
+      leds[i].classList.toggle("on", v.phrase_bar !== null && i <= v.phrase_bar);
+    }
+    $("title").textContent = v.set === null ? "-" : v.set;
+  }
+  function lcd(v) {
+    var say = v.notice ? v.notice.title : v.hears.say;
+    var sub = v.notice ? v.notice.text : v.hears.sub;
+    $("say").textContent = say;
+    $("say").classList.toggle("long", say.length > 14);
+    $("saysub").textContent = sub;
+    var sure = v.notice ? 0 : v.hears.sure;
+    $("suretext").textContent = v.notice ? "" : (sure >= 2 ? "sure" : sure === 1 ? "maybe" : "");
+    var leds = $("sure").querySelectorAll(".led");
+    for (var i = 0; i < leds.length; i++) { leds[i].classList.toggle("on", i < sure); }
+    $("status").textContent = v.status.text;
+    $("status").classList.toggle("go", v.status.go);
+  }
+  function map(v) {
+    var box = $("map");
+    var m = v.map;
+    if (!m) { fill(box, []); return; }
+    var n = m.variants.length;
+    box.style.gridTemplateColumns = "repeat(" + n + ", minmax(0, 1fr))";
+    box.style.gridTemplateRows = "auto repeat(" + m.rows.length + ", minmax(0, 1fr))";
+    var cells = [];
+    m.variants.forEach(function (variant) {
+      var head = el("div", "head", variant.title);
+      head.style.setProperty("--c", colour(variant.colour));
+      head.appendChild(el("small", null, variant.way));
+      cells.push(head);
+    });
+    m.rows.forEach(function (row) {
+      row.cells.forEach(function (cell, i) {
+        var clip = el("div", "clip row");
+        clip.style.setProperty("--c", colour(m.variants[i].colour));
+        clip.appendChild(el("i", "tri"));
+        clip.appendChild(el("span", null, cell.label || row.level));
+        if (cell.state) { clip.classList.add(cell.state); }
+        if (cell.state === "at") {
+          clip.style.setProperty("--m", String(8 * m.meter / Math.max(m.meter_bars, 1)));
+          clip.classList.toggle("full", m.full);
+          clip.title = row.level;
+        }
+        cells.push(clip);
+      });
+    });
+    fill(box, cells);
+  }
+  function drums(v) {
+    var cells = [];
+    v.drums.rows.forEach(function (row) {
+      cells.push(el("span", "lab q", row.label));
+      row.steps.forEach(function (step) {
+        var pad = el("div", "pad");
+        pad.classList.toggle("home", step.home);
+        pad.classList.toggle("hit", step.hit);
+        pad.classList.toggle("new", step.added);
+        cells.push(pad);
+      });
+    });
+    fill($("seq"), cells);
+    var tags = [];
+    if (v.last_bar === null) {
+      if (v.mode === "playing") { tags.push(el("em", null, "your groove is not found yet")); }
+    } else {
+      v.last_bar.forEach(function (word) {
+        tags.push(el("span", word === "exactly your groove" ? "same" : null, word));
+      });
+    }
+    fill($("tags"), tags);
+  }
+  function scope(box, meter) {
+    var bars = meter.bars.map(function (bar) {
+      var i = el("i", bar.over ? "over" : null);
+      i.style.height = (100 * bar.height) + "%";
+      return i;
+    });
+    if (meter.line_at !== null) {
+      var u = el("u", meter.up ? "up" : "dn");
+      u.setAttribute("data-t", meter.label);
+      u.style.bottom = "calc(0.4em + " + (100 * meter.line_at) + "% - " + (0.8 * meter.line_at) + "em)";
+      bars.push(u);
+    }
+    fill(box, bars);
+  }
+  function meters(v) {
+    var m = v.meters;
+    $("awayv").textContent = m.variation.value === null ? "-" : String(m.variation.value);
+    scope($("away"), m.variation);
+    $("fullv").textContent = m.density.value === null ? "-" : String(m.density.value);
+    scope($("full"), m.density);
+    $("holdv").textContent = String(m.hold.value);
+    var leds = [];
+    for (var i = 0; i < m.hold.of; i++) {
+      leds.push(el("i", i < m.hold.value ? "led on" : "led"));
+    }
+    fill($("hold"), leds);
+    $("holdcap").textContent = m.hold.full ? "bars held: full" : "bars held of " + m.hold.of;
+  }
+  function take(v) {
+    fill($("strip"), v.take.bars.map(function (bar) {
+      var i = el("i", bar.current ? "cur" : "done");
+      if (bar.phrase) { i.classList.add("p"); }
+      i.style.setProperty("--c", colour(bar.colour));
+      i.style.height = (100 * bar.height) + "%";
+      i.title = "bar " + bar.bar;
+      return i;
+    }));
+    var last = $("last");
+    if (v.take.moved) {
+      last.className = "last";
+      last.style.setProperty("--c", colour(v.take.moved.colour));
+      fill(last, [el("b", null, v.take.moved.text)]);
+    } else {
+      last.className = "last none";
+      last.textContent = v.mode === "playing" ? "The band has not moved yet" : "";
+    }
+  }
+  function draw(v) {
+    $("panel").classList.toggle("quiet", v.mode !== "playing");
+    top(v); lcd(v); map(v); drums(v); meters(v); take(v);
+  }
+  function link(ok) {
+    var e = $("link");
+    e.textContent = ok ? "" : "reconnecting";
+    e.classList.toggle("lost", !ok);
+  }
+  function connect() {
+    var source = new EventSource("/events");
+    source.onopen = function () { link(true); };
+    source.onmessage = function (event) { draw(JSON.parse(event.data)); };
+    source.onerror = function () {
+      link(false);
+      if (source.readyState === EventSource.CLOSED) { setTimeout(connect, 1000); }
+    };
+  }
+  connect();
+})();
+</script>
+</body>
+</html>

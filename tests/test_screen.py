@@ -1,0 +1,293 @@
+"""The screen of `play-set` (#330) against a small UDP stand-in for the engine, and its
+page."""
+
+import http.client
+import json
+import re
+import socket
+import threading
+import time
+from collections.abc import Iterator
+from typing import Any
+
+import pytest
+from pythonosc.osc_message_builder import OscMessageBuilder
+from pythonosc.osc_packet import OscPacket
+
+from mpc_iml.screen.__main__ import main
+from mpc_iml.screen.server import HOST, PortTaken, Screen, page
+
+P = "/mpciml/preset/play-set/"
+EMPTY = ["K ................", "S ................", "H ................"]
+
+
+def snapshot(bar: int | str = 5, now: list[str] = EMPTY) -> list[tuple[str, list[Any]]]:
+    """A full state of an engine with `play-set` loaded, a set chosen, in `bar`."""
+    play: list[tuple[str, list[Any]]] = [
+        ("sets", ["test"]),
+        ("set", ["test"]),
+        ("clock", ["ok"]),
+        ("at", ["home", "verse"]),
+        ("next", ["home", "verse", "-"]),
+        ("meter", [2, 0]),
+        ("meter-bars", [8]),
+        ("set-title", ["Test set"]),
+        ("levels", ["verse", "chorus"]),
+        ("variants", ["home", "Home", "-", "slow", "Slow", "half-time"]),
+        ("bar", [bar]),
+        ("now", now),
+        ("home-bar", ["-"]),
+        ("away", ["-"]),
+        ("hits", ["-"]),
+        ("hears", ["listening", 1]),
+    ]
+    return [
+        ("/mpciml/state", ["idle"]),
+        ("/mpciml/preset", ["play-set", "0.1.0"]),
+        ("/mpciml/clock", ["running", 120.0, 1, 1]),
+        *[(P + name, args) for name, args in play],
+    ]
+
+
+def free_port() -> int:
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+        s.bind((HOST, 0))
+        port: int = s.getsockname()[1]
+        return port
+
+
+class Engine:
+    """Answers `hello`, `ping` and `state/get` as the engine does, while `answering`."""
+
+    def __init__(self, port: int = 0) -> None:
+        self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        self.sock.bind((HOST, port))
+        self.sock.settimeout(0.05)
+        self.port: int = self.sock.getsockname()[1]
+        self.received: list[tuple[str, list[Any]]] = []
+        self.answering = True
+        self.reply_port: int | None = None
+        self.state = snapshot()
+        self._stop = threading.Event()
+        self._thread = threading.Thread(target=self._run, daemon=True)
+        self._thread.start()
+
+    def _run(self) -> None:
+        while not self._stop.is_set():
+            try:
+                data = self.sock.recv(65536)
+            except TimeoutError:
+                continue
+            except OSError:
+                return
+            for timed in OscPacket(data).messages:
+                address, args = timed.message.address, list(timed.message.params)
+                self.received.append((address, args))
+                if not self.answering:
+                    continue
+                if address == "/mpciml/hello":
+                    self.reply_port = args[1]
+                    self.send("/mpciml/version", [1, 5, "0.1.0"])
+                    self.send_state()
+                elif address == "/mpciml/ping":
+                    self.send("/mpciml/pong", [])
+                elif address == "/mpciml/state/get":
+                    self.send_state()
+
+    def send(self, address: str, args: list[Any]) -> None:
+        if self.reply_port is None:
+            return
+        builder = OscMessageBuilder(address)
+        for a in args:
+            builder.add_arg(a)
+        self.sock.sendto(builder.build().dgram, (HOST, self.reply_port))
+
+    def send_state(self, state: list[tuple[str, list[Any]]] | None = None) -> None:
+        for address, args in state or self.state:
+            self.send(address, args)
+
+    def close(self) -> None:
+        self._stop.set()
+        self._thread.join()
+        self.sock.close()
+
+    def addresses(self) -> list[str]:
+        return [a for a, _ in list(self.received)]
+
+
+class Page:
+    """A page connected to `/events`."""
+
+    def __init__(self, screen: Screen) -> None:
+        port = int(screen.url.rsplit(":", 1)[1].strip("/"))
+        self.sock = socket.create_connection((HOST, port), timeout=5)
+        self.sock.sendall(b"GET /events HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
+        self.file = self.sock.makefile("rb")
+        head = []
+        while (line := self.file.readline().decode().strip()) != "":
+            head.append(line)
+        assert head[0].split()[1] == "200"
+        assert "Content-Type: text/event-stream" in head
+
+    def event(self, seconds: float = 3.0) -> dict[str, Any] | None:
+        """The next view, `None` when none comes within `seconds`."""
+        self.sock.settimeout(seconds)
+        data: list[str] = []
+        try:
+            while True:
+                line = self.file.readline().decode().rstrip("\n")
+                if line.startswith("data: "):
+                    data.append(line[6:])
+                elif line == "" and data:
+                    found: dict[str, Any] = json.loads("\n".join(data))
+                    return found
+        except TimeoutError:
+            return None
+
+    def until(self, mode: str) -> dict[str, Any]:
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            found = self.event()
+            if found is not None and found["mode"] == mode:
+                return found
+        raise AssertionError(f"no view with mode {mode}")
+
+    def close(self) -> None:
+        self.file.close()
+        self.sock.close()
+
+
+@pytest.fixture
+def engine() -> Iterator[Engine]:
+    found = Engine()
+    yield found
+    found.close()
+
+
+def make_screen(engine_port: int) -> Screen:
+    return Screen(0, engine_port, free_port(), tick=0.05, timeout=0.4, state_every=0.2)
+
+
+@pytest.fixture
+def screen(engine: Engine) -> Iterator[Screen]:
+    found = make_screen(engine.port)
+    found.start()
+    yield found
+    found.close()
+
+
+def wait(condition: Any, seconds: float = 3.0) -> None:
+    deadline = time.monotonic() + seconds
+    while not condition():
+        assert time.monotonic() < deadline, "timed out"
+        time.sleep(0.01)
+
+
+def test_hello_with_the_reply_port_then_only_ping_and_state_get(
+    engine: Engine, screen: Screen
+) -> None:
+    wait(lambda: "/mpciml/ping" in engine.addresses())
+    hello = next(args for a, args in engine.received if a == "/mpciml/hello")
+    assert hello == [1, screen.reply_port]
+    engine.state = snapshot(bar="-")
+    engine.send_state()
+    wait(lambda: "/mpciml/state/get" in engine.addresses())
+    assert set(engine.addresses()) == {"/mpciml/hello", "/mpciml/ping", "/mpciml/state/get"}
+    assert not any(a.startswith("/mpciml/preset/") for a in engine.addresses())
+
+
+def test_a_page_gets_the_whole_view_then_only_changes(engine: Engine, screen: Screen) -> None:
+    wait(lambda: "/mpciml/ping" in engine.addresses())
+    page = Page(screen)
+    first = page.until("playing")
+    assert first["set"] == "Test set"
+    assert first["bar"] == 5
+    assert first["map"]["rows"][1]["cells"][0]["state"] == "at"
+    engine.send_state(snapshot(now=["K x...............", *EMPTY[1:]]))
+    changed = page.event()
+    assert changed is not None
+    assert changed["drums"]["rows"][0]["steps"][0]["hit"] is True
+    engine.send_state(snapshot(now=["K x...............", *EMPTY[1:]]))
+    assert page.event(0.5) is None
+    second = Page(screen)
+    assert second.event() == changed
+    page.close()
+    second.close()
+
+
+def test_the_engine_going_silent_and_coming_back(engine: Engine, screen: Screen) -> None:
+    page = Page(screen)
+    page.until("playing")
+    engine.answering = False
+    silent = page.until("offline")
+    assert silent["notice"]["title"] == "Engine not answering"
+    hellos = engine.addresses().count("/mpciml/hello")
+    engine.answering = True
+    back = page.until("playing")
+    assert back["set"] == "Test set"
+    assert engine.addresses().count("/mpciml/hello") > hellos
+    page.close()
+
+
+def test_the_engine_starting_after_the_screen() -> None:
+    port = free_port()
+    screen = make_screen(port)
+    screen.start()
+    try:
+        page = Page(screen)
+        assert page.until("offline")["notice"] is not None
+        engine = Engine(port)
+        try:
+            assert page.until("playing")["bar"] == 5
+            assert engine.received[0][0] == "/mpciml/hello"
+        finally:
+            engine.close()
+            page.close()
+    finally:
+        screen.close()
+
+
+def test_the_reply_port_being_taken(capsys: pytest.CaptureFixture[str]) -> None:
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as taken:
+        taken.bind((HOST, 0))
+        port = taken.getsockname()[1]
+        with pytest.raises(PortTaken):
+            Screen(0, free_port(), port).start()
+        stop = threading.Event()
+        stop.set()
+        assert main(["--port", "0", "--reply-port", str(port), "--no-browser"], stop) == 2
+    err = capsys.readouterr().err.strip().splitlines()
+    assert len(err) == 1
+    assert str(port) in err[0] and "another front end" in err[0]
+
+
+def test_the_command_prints_the_address_and_stops(capsys: pytest.CaptureFixture[str]) -> None:
+    stop = threading.Event()
+    stop.set()
+    args = ["--port", "0", "--reply-port", str(free_port()), "--engine-port", str(free_port())]
+    assert main([*args, "--no-browser"], stop) == 0
+    assert re.fullmatch(r"screen: http://127\.0\.0\.1:\d+/ .*\n", capsys.readouterr().out)
+
+
+# The page
+
+
+def test_the_page_is_served_at_the_root(screen: Screen) -> None:
+    port = int(screen.url.rsplit(":", 1)[1].strip("/"))
+    conn = http.client.HTTPConnection(HOST, port, timeout=5)
+    conn.request("GET", "/")
+    response = conn.getresponse()
+    assert response.status == 200
+    assert response.getheader("Content-Type") == "text/html; charset=utf-8"
+    assert response.read() == page()
+    conn.request("GET", "/other")
+    assert conn.getresponse().status == 404
+    conn.close()
+
+
+def test_the_page_loads_nothing_from_another_host() -> None:
+    text = page().decode()
+    assert '<div class="device">' in text
+    assert 'new EventSource("/events")' in text
+    assert not re.search(r"https?:|//[\w.-]+\.\w|@import|<link|src=", text, re.IGNORECASE)
+    assert not re.search(r"url\(", text)
