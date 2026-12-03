@@ -2,7 +2,7 @@
 
 - Status: Proposed
 - Date: 2026-12-03
-- Related: RFC 0007 (step 5), ADR 0004, ADR 0006, ADR 0009, ADR 0016, #328, #330
+- Related: RFC 0007 (step 5), ADR 0004, ADR 0006, ADR 0009, ADR 0016, #328, #330, #340
 
 ## Context
 
@@ -60,8 +60,8 @@ must not control the engine (RFC 0007: the drums are the only controller).
 - It sends `hello` with its reply port until the engine answers `version`, then `ping`
   every half second, and `state/get` every 5 seconds while the clock does not run.
   When nothing comes back for 2 seconds the engine does not answer, and it sends
-  `hello` again. It sends nothing under `/mpciml/preset/`: **it shows and does not
-  control.**
+  `hello` again. Under `/mpciml/preset/` it sends only the four controls of the
+  amendment below (#340).
 - It keeps the newest arguments of every reply. A snapshot of `play-set` ends with
   `hears`; at that moment it keeps a short history (where the band was in the last 64
   bars, `away` and `hits` of the last 16 bars read, the last time the band went
@@ -97,10 +97,47 @@ Costs:
 - The page is one large file that CI only checks for being served and for loading
   nothing from another host; how it looks is checked by a person.
 
+## Amendment (#340): four controls from the page
+
+Setting up for a set meant typing controls of `play-set` in a terminal, among them one
+`learn-start` with a variant and a level for each scene while Live waits in its MIDI
+map mode. The screen already shows the result of each on Pads and Live, so those
+pages may now send them:
+
+- **Only these**: `set <name>`, `role <pad> <role>`, `learn-start <variant>
+  <level-or-break>` and `resend`, besides `hello`, `ping` and `state/get`; nothing else
+  under `/mpciml/`. They are controls there were, sent from another place: **nothing
+  new to adjust while playing**, so RFC 0007's rule stands. The engine decides, as for
+  any front end, whether one is allowed: it refuses `set`, `role` and `learn-start`
+  while the clock runs, and `resend` while it does not; the drums stay the only
+  controller while playing. The settings of `play-set` stay out of the page.
+- **The server checks the shape** before it sends (`view.control`): a pad 1 to 14 as a
+  whole number, one of the four roles, a set, variant, level or break that is in the
+  replies it holds, the right number of arguments. Anything else is refused and
+  nothing is sent.
+- **Three checks on a request** (`POST /control`; never a `GET`): its `Host` is the
+  screen's own address (`127.0.0.1:<port>`), its `Origin`, when it has one, is the
+  screen's own, and it carries (`X-Screen-Token`) the token the screen made at random
+  when it started and wrote into the page it served. Another page in the same browser,
+  or a name that resolves to `127.0.0.1` (DNS rebinding), cannot make the screen send.
+  A refused request sends nothing. The server still listens on `127.0.0.1` only.
+- **Two switches, off when the page loads**: "Edit roles" on Pads and "Set up" on Live;
+  the buttons that act are shown only while one is on. Play has no control.
+- The view says for each control whether it can be used now and, if not, why in a few
+  words ("stop Live first", "start Live first", "no set chosen", "the engine does not
+  answer"); a button that cannot be used is drawn as such and sends nothing. An
+  `/mpciml/error` for the control last sent is shown, in the engine's words, on the
+  page it was sent from until the next control or 5 seconds; after a control that
+  worked, the state the engine sends shows the change.
+
+Options not taken: a control port of the page's own beside the engine's (the engine
+already checks and answers every control); controls on Play (it is for playing); no
+token, trusting `127.0.0.1` alone (any page the browser opens can post to it).
+
 Follow-up work:
 
 - A person plays with the screen beside the engine (#330, `needs-human`): the drums
   light as they are hit, the line and the map follow the log of the same take, and
   the sound is not late or uneven.
-- Out of scope here: controls from the page, a page for making a set, replaying a take, a light that runs over the steps, starting the
+- Out of scope here: the settings of `play-set` from the page, a page for making a set, writing roles to a set file, replaying a take, a light that runs over the steps, starting the
   screen from `mpc-iml`.

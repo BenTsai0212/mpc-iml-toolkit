@@ -9,11 +9,13 @@ from test_playset import BAR, HALF, HOME, Rig, write_set
 
 from mpc_iml.grooves.feel import MOVES, VARIED_STEPS
 from mpc_iml.screen.view import (
+    CONTROLS,
     HEARS,
     METER_BARS,
     MOVE_WORDS,
     TAKE_BARS,
     History,
+    control,
     last_bar,
     remember,
     view,
@@ -677,3 +679,156 @@ def test_pads_and_live_with_the_replies_of_play_set(tmp_path: Path) -> None:
     assert connection(found, "starts")["text"].startswith("channel ")
     assert found["live"]["scenes"] is not None
     assert all(c["note"] is not None for r in found["live"]["scenes"]["rows"] for c in r["cells"])
+
+
+# Controls from the screen (#340)
+
+STOPPED = ["stopped", 120.0, 0, 1]
+RUNNING = ["running", 120.0, 6, 1]
+
+
+def can(found: dict[str, Any]) -> dict[str, str]:
+    """For each control, `ok` or the reason it cannot be used."""
+    setup = found["live"]["setup"]
+    shown = {
+        "set": setup["set"],
+        "role": found["pads"]["edit"]["role"],
+        "learn-start": setup["map"],
+        "resend": setup["resend"],
+    }
+    assert all(c["ok"] == (c["why"] == "") for c in shown.values())
+    return {name: "ok" if c["ok"] else c["why"] for name, c in shown.items()}
+
+
+@pytest.mark.parametrize(
+    ("found", "expected"),
+    [
+        (
+            lambda: view(replies(), History(), False),
+            dict.fromkeys(CONTROLS, "the engine does not answer"),
+        ),
+        (
+            lambda: view({"/mpciml/preset": ["ensemble", "0.1.0"]}, History(), True),
+            dict.fromkeys(CONTROLS, "play-set is not loaded"),
+        ),
+        (
+            lambda: with_clock(STOPPED, **MODE_REPLIES["no-set"]),
+            {"set": "ok", "role": "ok", "learn-start": "no set chosen", "resend": "no set chosen"},
+        ),
+        (
+            lambda: with_clock(RUNNING, **{**MODE_REPLIES["no-set"], "bar": ["-"]}),
+            {
+                "set": "stop Live first",
+                "role": "stop Live first",
+                "learn-start": "no set chosen",
+                "resend": "no set chosen",
+            },
+        ),
+        (
+            lambda: view(
+                {**replies(**MODE_REPLIES["needs-clock"]), "/mpciml/clock": ["off", 0.0, 0, 0]},
+                History(),
+                True,
+            ),
+            {
+                "set": "ok",
+                "role": "ok",
+                "learn-start": "start the engine with --clock",
+                "resend": "start the engine with --clock",
+            },
+        ),
+        (
+            lambda: with_clock(STOPPED, **MODE_REPLIES["stopped"]),
+            {"set": "ok", "role": "ok", "learn-start": "ok", "resend": "start Live first"},
+        ),
+        (
+            lambda: with_clock(RUNNING),
+            {
+                "set": "stop Live first",
+                "role": "stop Live first",
+                "learn-start": "stop Live first",
+                "resend": "ok",
+            },
+        ),
+        (
+            lambda: with_clock(STOPPED, set=["-"], sets=["-"], bar=["-"]),
+            {
+                "set": "no set files in sets/",
+                "role": "ok",
+                "learn-start": "no set chosen",
+                "resend": "no set chosen",
+            },
+        ),
+    ],
+)
+def test_what_can_be_used_in_each_mode(found: Any, expected: dict[str, str]) -> None:
+    assert can(found()) == expected
+
+
+def test_what_edit_roles_and_set_up_offer() -> None:
+    found = with_clock(STOPPED, **{"break": ["breakdown"]}, sets=["test", "other"], bar=["-"])
+    edit = found["pads"]["edit"]
+    assert [r["label"] for r in edit["roles"]] == ["Kick", "Snare", "Hat", "Free"]
+    assert [r["role"] for r in edit["roles"]] == ["kick", "snare", "hat", "other"]
+    assert "until the set is chosen again" in edit["note"]
+    assert "not written to the set file" in edit["note"]
+    assert "begins the map again" in edit["note"]
+    choosable = {p["pad"] for p in found["pads"]["pads"] if p["choosable"]}
+    assert choosable == set(range(1, 15))
+    setup = found["live"]["setup"]
+    assert (setup["sets"], setup["chosen"]) == (["test", "other"], "test")
+    assert "MIDI map mode first" in setup["note"]
+    rows = found["live"]["scenes"]["rows"]
+    assert [c["map"] for c in rows[0]["cells"]] == [["home", "chorus"], ["slow", "chorus"]]
+    assert [c["map"] for c in rows[2]["cells"]] == [["home", "breakdown"], ["slow", "breakdown"]]
+
+
+def test_an_error_is_shown_on_the_page_it_was_sent_from() -> None:
+    found = view(replies(), History(), True, {"pads": "role: the clock is running"})
+    assert found["pads"]["error"] == "role: the clock is running"
+    assert found["live"]["error"] is None
+    assert shown()["pads"]["error"] is None
+
+
+@pytest.mark.parametrize(
+    ("name", "args", "sent"),
+    [
+        ("set", ["test"], ["test"]),
+        ("role", [14, "snare"], [14, "snare"]),
+        ("role", [1, "other"], [1, "other"]),
+        ("learn-start", ["slow", "chorus"], ["slow", "chorus"]),
+        ("learn-start", ["home", "breakdown"], ["home", "breakdown"]),
+        ("resend", [], []),
+    ],
+)
+def test_a_control_the_screen_may_send(name: str, args: list[Any], sent: list[Any]) -> None:
+    found = replies(**{"break": ["breakdown"]})
+    assert control(found, name, args) == (P + name, sent)
+
+
+@pytest.mark.parametrize(
+    ("name", "args"),
+    [
+        ("down", ["fill"]),
+        ("shift-ms", [10]),
+        ("../stop", []),
+        ("set", ["missing"]),
+        ("set", []),
+        ("set", ["test", "test"]),
+        ("role", [15, "snare"]),
+        ("role", [16, "kick"]),
+        ("role", [0, "kick"]),
+        ("role", [3.0, "kick"]),
+        ("role", ["3", "kick"]),
+        ("role", [True, "kick"]),
+        ("role", [3, "bass"]),
+        ("role", [3]),
+        ("learn-start", ["fast", "verse"]),
+        ("learn-start", ["home", "breakdown"]),
+        ("learn-start", ["home"]),
+        ("resend", ["now"]),
+    ],
+)
+def test_a_control_the_screen_refuses(name: str, args: list[Any]) -> None:
+    with pytest.raises(ValueError):
+        control(replies(), name, args)
