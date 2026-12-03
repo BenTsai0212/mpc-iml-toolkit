@@ -343,3 +343,23 @@ def test_hears_by_its_rules_in_order() -> None:
     assert hears(HOME_FEEL, half, map_, None) == ("home", 1)
     assert hears(None, half, map_, None) == ("half-time", 2)
     assert hears(half, None, Map(a_set(SLOW)), None) == ("listening", 1)
+
+
+AROUND = Variant("around", "Around", "varied")
+VARIED_FEEL = Feel("normal", False, "8ths", 100, varied=True)
+HALF_FEEL = Feel("half", False, "8ths", 100)
+
+
+@pytest.mark.parametrize(("held", "place"), [(VARIED_FEEL, "varied"), (HALF_FEEL, "half-time")])
+def test_a_bar_on_a_skeleton_the_set_has_no_place_for_points_nowhere(
+    held: Feel, place: str
+) -> None:
+    """A bar read as `double` on a set without a double-time variant is not `home 1`
+    (#331); a bar on home's skeleton that is not varied still is."""
+    map_ = Map(a_set(SLOW, AROUND), home=HOME_FEEL)
+    double = Feel("double", False, "16ths", 100)
+    assert hears(double, held, map_, None) == (place, 2)
+    assert hears(Feel("double", True, "8ths", 100), held, map_, None) == (place, 2)
+    assert hears(Feel("normal", True, "8ths", 100), held, map_, None) == (place, 2)
+    assert hears(HOME_FEEL, held, map_, None) == ("home", 1)
+    assert hears(Feel("normal", False, "16ths", 60), held, map_, None) == ("home", 1)

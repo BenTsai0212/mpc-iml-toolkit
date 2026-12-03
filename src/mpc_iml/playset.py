@@ -68,7 +68,9 @@ Then what is being played: `bar` (the bar being played, from 0, while the clock 
 `read` is), `home-bar` (the home bar once it is found), `away` (the `distance` of the
 bar last read from the base bar it was read against), `hits` (its number of hits, as
 given to the map) and `hears` (`hears`: what the band takes the drums for, and how
-sure, 0 to 2); each is `-` (`hears` `- 0`) when there is nothing to give. The state is
+sure, 0 to 2; a bar last read whose `time` or `four_on_floor` is not home's and that
+points at no variant points nowhere, so `hears` stays with the held place, #331); each
+is `-` (`hears` `- 0`) when there is nothing to give. The state is
 sent again at every bar line and at an early step as before, and after every pad hit
 that changes `now` (`ClockAccess.on_hit`); a hit with the role `other`, on pad 15 or 16,
 or while the clock does not run sends nothing. A hit placed on step 0 of the next bar
@@ -398,10 +400,12 @@ def hears(read: Feel | None, held: Feel | None, map_: Map, step: Step | None) ->
     first rule that applies: `fill 2` while a start from `Map.early` is in that bar;
     `listening 1` (or 0 when that bar's `time` is `other` or no bar was read) while no
     feel is held; `sparse 2` when the last step goes somewhere for a sparse bar; the
-    place the bar last read points at, `1`, when it is another variant than the held
-    feel points at (a bar that is not varied and whose `time` is `other` points
-    nowhere); else the place the held feel points at, `2`. A place is the move of the
-    variant, or `home`."""
+    place the bar last read points at, `1`, when it points somewhere and that is another
+    variant than the held feel points at; else the place the held feel points at, `2`.
+    The bar last read points at the first variant in file order whose move is in its
+    moves from home; else at home only when its `time` and `four_on_floor` are home's
+    (#331); else nowhere. The held feel points at the same first variant, else home. A
+    place is the move of the variant, or `home`."""
     if step is not None and step.early and step.start is not None:
         return ("fill", 2)
     home = map_.home
@@ -410,9 +414,10 @@ def hears(read: Feel | None, held: Feel | None, map_: Map, step: Step | None) ->
     if step is not None and step.why == "sparse":
         return ("sparse", 2)
     there = _points(map_.set, home, held)
-    if read is not None and (read.varied or read.time != "other"):
+    if read is not None:
         heard = _points(map_.set, home, read)
-        if heard != there:
+        on_home = (read.time, read.four_on_floor) == (home.time, home.four_on_floor)
+        if heard != there and (heard is not map_.set.home or on_home):
             return (heard.move or "home", 1)
     return (there.move or "home", 2)
 
