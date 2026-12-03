@@ -94,6 +94,7 @@ from mpc_iml.presets import (
 from mpc_iml.recording import Header, read_recording, write_recording
 from mpc_iml.sources import (
     CLOCK_BYTES,
+    CLOCK_PORT_NAME,
     DEFAULT_PORT_MATCH,
     ClockedSource,
     ClockInput,
@@ -269,7 +270,8 @@ class Engine:
     `clock_lead_ms` early, on the preset's first MIDI output, or on a port of their
     own (`mpc-iml`, or `midi_port`) when the preset has none; with `clock`,
     `start()` opens that port, before the DAW plays (#318). A `LiveSource` source is
-    opened by `start()`, and its status changes are sent as `/mpciml/input` (#335).
+    opened by `start()`, and its status changes are sent as `/mpciml/input` (#335); it
+    never opens a port the engine made (`mpc-iml`, for example).
     """
 
     def __init__(
@@ -410,6 +412,7 @@ class Engine:
         self._open_note_port()
         if isinstance(self._source, LiveSource):
             self._source.listen(self._input_changed)
+            self._source.leave_out(self._own_ports)
             self._source.open()
         if self._clock is not None:
             clock_input = ClockInput(self._on_clock_message, self._clock_port, self._clock_backend)
@@ -894,8 +897,8 @@ class Engine:
         self._counts()
         self._report_trained(always=True)
         self._send_clock(self._clock.state() if self._clock is not None else off_state())
-        self._preset_state()
         self._input()
+        self._preset_state()
 
     def _input(self) -> None:
         """`/mpciml/input <status> <text>` (ADR 0018): `ok` and the open port, `waiting`
@@ -906,6 +909,21 @@ class Engine:
             self._send("input", *source.status)
         elif source is not None:
             self._send("input", "replay", "-")
+
+    def _own_ports(self) -> list[str]:
+        """The names of the MIDI ports this engine makes: its port for notes and the
+        presets' MIDI outputs while open, and the clock input with `--clock`. The live
+        source never opens them as the MPC (#335). Ports opened with `--midi-port` or
+        `--clock-port` belong to another program and are not listed."""
+        names: list[str] = []
+        with self._note_lock:
+            senders = [*self._midi, *([self._note_port] if self._note_port else [])]
+        for sender in senders:
+            if sender.port_match is None and sender.port_name is not None:
+                names.append(sender.port_name)
+        if self._clock is not None and self._clock_port is None:
+            names.append(CLOCK_PORT_NAME)
+        return names
 
     def _input_changed(self, status: str, text: str) -> None:
         """The live source found or lost the MPC (on its looking thread)."""

@@ -13,7 +13,9 @@ when no port matches (`record`, `demo`, `trial`). With `wait=True` (the engine,
 #335) it opens without the MPC and a thread looks at the system's input ports about
 once a second (`LOOK_INTERVAL`), each time with a new backend: it opens the first
 matching port, and when the open port is no longer listed it closes it, releases the
-pads that were down (note-offs stamped then) and waits again. `t` keeps the clock
+pads that were down (note-offs stamped then) and waits again. A look leaves out the
+ports the process itself made (`leave_out`: the engine's `mpc-iml` port for notes,
+for example, whose name contains `MPC`), by their names at that moment. `t` keeps the clock
 the source started on, so events before and after a reconnect share one time base;
 looking never holds up reading, and `status` (`ok` and the port, or `waiting` and the
 text looked for) goes to a listener whenever it changes.
@@ -265,8 +267,9 @@ class LiveSource:
     `port_match` through `backend` (an `RtMidiBackend` unless given), or raises
     `PortNotFoundError`. `wait=True` (#335): `open()` never raises for a missing port;
     each look makes a new backend with `backends`, so it sees the ports there are at
-    that moment. With `look_interval` `None` no thread looks: call `look()` (tests).
-    Lines go to `log`; `listen()` sets a callback for status changes.
+    that moment, and leaves out the ports `leave_out()` names then. With
+    `look_interval` `None` no thread looks: call `look()` (tests). Lines go to `log`;
+    `listen()` sets a callback for status changes.
     """
 
     def __init__(
@@ -290,6 +293,7 @@ class LiveSource:
         self._look_interval = look_interval
         self._log = log
         self._on_status: Callable[[str, str], None] | None = None
+        self._own: Callable[[], Iterable[str]] = tuple
         self._start: float | None = None
         self._port_name: str | None = None
         self._lock = threading.Lock()
@@ -323,6 +327,12 @@ class LiveSource:
         thread; `wait=True` only)."""
         self._on_status = on_status
 
+    def leave_out(self, own: Callable[[], Iterable[str]]) -> None:
+        """Never open an input port whose name contains one of the names `own()`
+        returns at the time of a look: the ports this process made, which other
+        programs (and this source) see as inputs (`wait=True` only; #335)."""
+        self._own = own
+
     def open(self) -> Self:
         """Open the first port whose name contains `port_match`; `t` starts at 0 now.
 
@@ -352,9 +362,16 @@ class LiveSource:
         self._start = self._clock()
         return self
 
-    def _find(self, names: list[str]) -> int | None:
+    def _find(self, names: list[str], own: Iterable[str] = ()) -> int | None:
         needle = self._port_match.casefold()
-        return next((i for i, name in enumerate(names) if needle in name.casefold()), None)
+        return next(
+            (
+                i
+                for i, name in enumerate(names)
+                if needle in name.casefold() and not _is_own(name, own)
+            ),
+            None,
+        )
 
     def look(self) -> None:
         """One look at the system's input ports (`wait=True`): open a matching port
@@ -377,13 +394,14 @@ class LiveSource:
                 if open_name not in names:
                     self._lose(open_name)
                 return
-            index = self._find(names)
+            own = [name for name in self._own() if name]
+            index = self._find(names, own)
             if index is None:
                 backend.close()
                 if first:
                     self._log(
                         f"MPC input: no MIDI input port contains {self._port_match!r};"
-                        f" waiting for one (ports now: {_listed(names)})"
+                        f" waiting for one (ports now: {_listed(names, own)})"
                     )
                 return
             try:
@@ -549,8 +567,19 @@ class LiveSource:
         self.close()
 
 
-def _listed(names: list[str]) -> str:
-    return ", ".join(repr(n) for n in names) or "none"
+def _is_own(name: str, own: Iterable[str]) -> bool:
+    """Whether input port `name` is one this process made: it contains one of the
+    names given (on macOS the name itself; ALSA adds a client name and numbers)."""
+    folded = name.casefold()
+    return any(o.casefold() in folded for o in own)
+
+
+def _listed(names: list[str], own: Iterable[str] = ()) -> str:
+    own = list(own)
+    return (
+        ", ".join(repr(n) + (" (this program's own)" if _is_own(n, own) else "") for n in names)
+        or "none"
+    )
 
 
 class ReplaySource:

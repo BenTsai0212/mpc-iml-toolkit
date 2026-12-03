@@ -6,6 +6,7 @@ the fake DAW of `test_engine_clock.py`, on the source's clock, which only the te
 moves.
 """
 
+import dataclasses
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -13,10 +14,11 @@ from typing import Any
 
 import test_engine
 from test_engine import HOLD, TIMEOUT, LoopingReplay
-from test_engine_clock import INTERVAL, START, TICK, clocked, daw, with_hook
+from test_engine_clock import INTERVAL, START, TICK, FakeMidiOut, clocked, daw, with_hook
 from test_sources_wait import MPC, FakeSystem
 
 from mpc_iml.clock import ClockAccess, GridHit
+from mpc_iml.demo import PRESET as DEMO
 from mpc_iml.engine import Engine
 from mpc_iml.events import MidiEvent
 from mpc_iml.recording import read_recording
@@ -51,24 +53,32 @@ def live(system: FakeSystem, clock: SetClock | None = None) -> tuple[LiveSource,
     return source, lines
 
 
-def test_the_full_state_ends_with_input_waiting_and_changes_are_sent(start: Any) -> None:
+def input_after_clock(replies: list[tuple[str, list[Any]]]) -> list[Any]:
+    """The `input` reply of a full state, checked to come right after `clock` (ADR 0018)."""
+    replies = replies[[address for address, _ in replies].index("/mpciml/state") :]
+    addresses = [address for address, _ in replies]
+    at = addresses.index("/mpciml/input")
+    assert addresses[at - 1] == "/mpciml/clock"
+    assert addresses.count("/mpciml/input") == 1
+    return replies[at][1]
+
+
+def test_the_full_state_has_input_after_clock_and_changes_are_sent(start: Any) -> None:
     system = FakeSystem("IAC Driver Bus 1")
     source, lines = live(system)
     front = start(source)
     assert "waiting for one (ports now: 'IAC Driver Bus 1')" in lines[0]
-    replies = front.ask("/mpciml/state/get")
-    assert [m[0] for m in replies][-2:] == ["/mpciml/clock", "/mpciml/input"]
-    assert replies[-1] == ("/mpciml/input", ["waiting", "MPC"])
+    assert input_after_clock(front.ask("/mpciml/state/get")) == ["waiting", "MPC"]
 
     system.ports.append(MPC)
     source.look()
     assert front.expect("/mpciml/input") == ["ok", MPC]
-    assert front.ask("/mpciml/state/get")[-1] == ("/mpciml/input", ["ok", MPC])
+    assert input_after_clock(front.ask("/mpciml/state/get")) == ["ok", MPC]
 
     system.unplug()
     source.look()
     assert front.expect("/mpciml/input") == ["waiting", "MPC"]
-    assert front.ask("/mpciml/state/get")[-1] == ("/mpciml/input", ["waiting", "MPC"])
+    assert input_after_clock(front.ask("/mpciml/state/get")) == ["waiting", "MPC"]
 
 
 def test_the_port_found_at_start_is_sent_and_in_the_full_state(start: Any) -> None:
@@ -83,12 +93,13 @@ def test_the_port_found_at_start_is_sent_and_in_the_full_state(start: Any) -> No
 
 def test_a_replay_says_replay(start: Any) -> None:
     front = start(LoopingReplay(HOLD))
-    assert front.ask("/mpciml/state/get")[-1] == ("/mpciml/input", ["replay", "-"])
+    assert input_after_clock(front.ask("/mpciml/state/get")) == ["replay", "-"]
 
 
 def test_without_a_source_there_is_no_input_reply(start: Any) -> None:
     front = start()
-    assert front.ask("/mpciml/state/get")[-1][0] == "/mpciml/clock"
+    replies = front.ask("/mpciml/state/get")
+    assert "/mpciml/input" not in [address for address, _ in replies]
 
 
 def test_a_take_has_the_release_and_one_time_base(start: Any, tmp_path: Path) -> None:
@@ -162,6 +173,54 @@ def test_hits_after_a_reconnect_land_on_the_steps_their_time_says(start: Any) ->
     assert (after.bar, after.step, after.pad) == (1, 0, 1)
     assert before.offset_ms == after.offset_ms
     assert abs(after.offset_ms - 4.0) < 0.01
+
+
+def test_the_full_state_still_ends_with_the_preset_state(start: Any) -> None:
+    def state() -> list[tuple[str, list[Any]]]:
+        return [("level", [1])]
+
+    preset = dataclasses.replace(DEMO, name="stateful", state=state)
+    source, _ = live(FakeSystem(MPC))
+    front = start(source, preset="stateful", presets=lambda: {"demo": DEMO, "stateful": preset})
+    replies = front.ask("/mpciml/state/get")
+    assert input_after_clock(replies) == ["ok", MPC]
+    assert replies[-1] == ("/mpciml/preset/stateful/level", [1])
+
+
+class SystemMidiOut(FakeMidiOut):
+    """A fake MIDI output whose virtual port the fake MIDI system lists as an input,
+    as macOS and ALSA do."""
+
+    system: FakeSystem
+
+    def open_virtual(self, name: str) -> None:
+        super().open_virtual(name)
+        self.system.ports.append(name)
+
+
+def test_with_clock_the_engine_waits_and_never_reads_its_own_port(start: Any) -> None:
+    system = FakeSystem("IAC Driver Bus 1")
+    SystemMidiOut.system = system
+    FakeMidiOut.made = []
+    source, lines = live(system)
+    front = clocked(start, source, midi_backend=SystemMidiOut)
+    assert system.ports == ["IAC Driver Bus 1", "mpc-iml"]
+    assert lines == [
+        "MPC input: no MIDI input port contains 'MPC'; waiting for one"
+        " (ports now: 'IAC Driver Bus 1', 'mpc-iml' (this program's own))"
+    ]
+    source.look()
+    assert source.status == ("waiting", "MPC")
+    assert input_after_clock(front.ask("/mpciml/state/get")) == ["waiting", "MPC"]
+    system.ports.append(MPC)
+    source.look()
+    assert front.expect("/mpciml/input") == ["ok", MPC]
+    system.unplug()
+    source.look()
+    assert front.expect("/mpciml/input") == ["waiting", "MPC"]
+    source.look()
+    assert source.status == ("waiting", "MPC")
+    assert system.open_now == 0
 
 
 def test_close_stops_looking(start: Any) -> None:

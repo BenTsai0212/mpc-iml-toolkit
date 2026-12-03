@@ -322,8 +322,9 @@ uv run python -m mpc_iml.engine my-data
 It listens for control messages on `127.0.0.1:6450`, sends replies and state reports
 to `127.0.0.1:6451`, and starts with the preset `demo` (`--preset` picks another).
 It reads the first MIDI input whose name contains `MPC` (`--port` changes the text).
-When there is none yet it starts anyway, prints that it waits for one and which
-inputs there are, and opens the MPC when you switch it on; when the cable comes out
+It never reads its own ports, such as `mpc-iml` for notes, although that name
+contains `MPC`. When there is none yet it starts anyway, prints that it waits for one
+and which inputs there are (its own marked `(this program's own)`), and opens the MPC when you switch it on; when the cable comes out
 it releases the pads that were down, prints a line, and reads the MPC again within a
 few seconds of it coming back, with the preset and the set as they were.
 While running it sends the preset's features to `/wek/inputs` (port 6448) and its

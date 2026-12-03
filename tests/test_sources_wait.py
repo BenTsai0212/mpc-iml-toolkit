@@ -324,3 +324,78 @@ def test_record_still_fails_without_the_port(
     assert code == 1
     assert "no MIDI input port contains 'MPC'" in capsys.readouterr().err
     assert not path.exists()
+
+
+OWN = "mpc-iml"
+"""The engine's own port for notes: its name contains `MPC` (#335)."""
+
+
+def leaving_out_own(system: FakeSystem) -> tuple[LiveSource, list[str], list[tuple[str, str]]]:
+    source, lines, changes = waiting(system)
+    source.leave_out(lambda: [OWN])
+    return source, lines, changes
+
+
+def test_never_opens_a_port_the_process_made_and_lists_it_while_waiting() -> None:
+    system = FakeSystem(OWN)
+    source, lines, changes = leaving_out_own(system)
+    source.open()
+    source.look()
+    assert source.status == ("waiting", "MPC")
+    assert lines == [
+        "MPC input: no MIDI input port contains 'MPC'; waiting for one"
+        " (ports now: 'mpc-iml' (this program's own))"
+    ]
+    assert changes == []
+    assert all(made.opened is None for made in system.made)
+    source.close()
+
+
+@pytest.mark.parametrize("ports", [(OWN, MPC), (MPC, OWN)])
+def test_opens_the_controller_next_to_the_own_port_in_either_order(
+    ports: tuple[str, str],
+) -> None:
+    system = FakeSystem(*ports)
+    source, lines, _ = leaving_out_own(system)
+    source.open()
+    assert source.status == ("ok", MPC)
+    assert lines == [f"MPC input: reading {MPC!r}"]
+    source.close()
+
+
+def test_waits_after_the_controller_is_lost_with_the_own_port_still_listed() -> None:
+    system = FakeSystem(OWN, MPC)
+    source, lines, changes = leaving_out_own(system)
+    source.open()
+    system.unplug()
+    source.look()
+    source.look()
+    assert source.status == ("waiting", "MPC")
+    assert changes == [("ok", MPC), ("waiting", "MPC")]
+    assert system.open_now == 0
+    assert lines[-1] == f"MPC input: {MPC!r} is gone; waiting for a port that contains 'MPC'"
+    source.close()
+
+
+def test_the_own_names_are_asked_at_each_look() -> None:
+    system = FakeSystem()
+    own: list[str] = []
+    source, _, _ = waiting(system)
+    source.leave_out(lambda: own)
+    source.open()
+    own.append(OWN)
+    system.ports.append(OWN)
+    source.look()
+    assert source.status == ("waiting", "MPC")
+    system.ports.append("RtMidiOut Client:MPC Sample MIDI 24:0")
+    source.look()
+    assert source.status == ("ok", "RtMidiOut Client:MPC Sample MIDI 24:0")
+    source.close()
+
+
+def test_alsa_names_of_own_ports_are_left_out() -> None:
+    system = FakeSystem("RtMidiOut Client:mpc-iml 130:0")
+    source, _, _ = leaving_out_own(system)
+    source.open()
+    assert source.status == ("waiting", "MPC")
+    source.close()

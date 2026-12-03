@@ -57,7 +57,7 @@ Versioning). There is no new message, error code, state rule or port.
 
 | Reply | Arguments | When |
 | --- | --- | --- |
-| `/mpciml/input` | `s` status, `s` text | In the full state, last (after `clock` and the preset's state replies); whenever the status changes |
+| `/mpciml/input` | `s` status, `s` text | In the full state, right after `clock` and before the preset's state replies; whenever the status changes |
 
 | Status | Text | Meaning |
 | --- | --- | --- |
@@ -66,8 +66,9 @@ Versioning). There is no new message, error code, state rule or port.
 | `replay` | `-` | The gestures come from a recording (`--replay`) |
 
 - **Full state**: `state`, `preset`, `layout`, `names`, `kit`, `pads`, `counts`,
-  `trained`, `clock`, the active preset's state replies, then `input`. An engine
-  without gesture input (only in tests and embedding) sends no `input`.
+  `trained`, `clock`, `input`, then the active preset's state replies, so the full
+  state still ends with the preset's state (ADR 0009). An engine without gesture
+  input (only in tests and embedding) sends no `input`.
 - The Pure Data and Max front ends ignore the new reply and are not changed. Showing
   the status in the screen of `play-set` (ADR 0017) is later work.
 
@@ -80,6 +81,16 @@ Versioning). There is no new message, error code, state rule or port.
   is unchanged.
 - While waiting the engine looks about once a second (`LOOK_INTERVAL`); when a port
   matches it opens it, logs `MPC input: reading '<name>'`, and reads it from then on.
+- **Never its own ports.** The engine's port for notes is called `mpc-iml`, which
+  contains `MPC`, and once it is open the system lists it among the input ports.
+  Each look leaves out the ports the engine makes, by the names it gives them at
+  that moment: the port for notes and the presets' MIDI outputs while open, and the
+  clock input with `--clock`. A port name that contains one of them is left out (on
+  ALSA the name has a client name and numbers around it). Ports opened with
+  `--midi-port` or `--clock-port` belong to another program and are not left out.
+  The line that says the engine waits lists the engine's own ports too, marked
+  `(this program's own)`. This does not depend on the order in which `start()`
+  opens the ports.
 - While a port is open each look checks that its name is still among the system's
   input ports; when it is not (within about two seconds), the engine closes it, logs
   one line, and waits again. Every pad that was down is released then: note-off

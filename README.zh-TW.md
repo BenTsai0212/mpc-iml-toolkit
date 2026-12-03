@@ -265,7 +265,7 @@ uv run python -m mpc_iml.engine my-data
 
 engine 在 `127.0.0.1:6450` 接收控制訊息，把回覆與狀態回報送到 `127.0.0.1:6451`，以
 preset `demo` 啟動（`--preset` 指定其他 preset）。engine 讀取第一個名稱含有 `MPC` 的
-MIDI 輸入（`--port` 可改這段文字）；還沒有時照樣啟動，印出它在等待以及現有的輸入，MPC 開機後
+MIDI 輸入（`--port` 可改這段文字），但不讀自己建立的 port（例如送音符的 `mpc-iml`，雖然名稱含有 `MPC`）；還沒有時照樣啟動，印出它在等待以及現有的輸入（自己的 port 標上 `(this program's own)`），MPC 開機後
 就開啟它；拔掉線時放開按著的 pad 並印出一行，MPC 回來後幾秒內再次讀取，preset 與 set 維持原樣。執行中會把 preset 的特徵送到
 `/wek/inputs`（6448 埠），模型輸出送到 preset 的輸出（`demo` 是 12000 埠的
 `/wek/outputs`）。`--control-port`、`--reply-port`、`--inputs-port`、`--outputs-port`
