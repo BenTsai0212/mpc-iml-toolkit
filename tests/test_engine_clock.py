@@ -571,3 +571,31 @@ def test_clock_options() -> None:
 def test_beats_per_bar_must_be_positive() -> None:
     with pytest.raises(SystemExit):
         build_parser().parse_args(["data", "--clock", "--beats-per-bar", "0"])
+
+
+def test_play_set_state_replies_for_a_screen_arrive_in_order(start: Any, tmp_path: Any) -> None:
+    """#328: after `moves`, the map of the set, then what is being played."""
+    front = play_set(start, tmp_path, midi_backend=FakeMidiOut)
+    clock = daw()
+    clock.send(START)
+    clock.send(TICK)
+    replies = front.ask("/mpciml/state/get")
+    prefix = "/mpciml/preset/play-set/"
+    found = [(a.removeprefix(prefix), args) for a, args in replies if a.startswith(prefix)]
+    found = found[[name for name, _ in found].index("moves") + 1 :][:13]
+    empty = ["K ................", "S ................", "H ................"]
+    assert found == [
+        ("set-title", ["Test set"]),
+        ("tempo", [120]),
+        ("channel", [16]),
+        ("levels", ["verse", "chorus"]),
+        ("break", ["-"]),
+        ("variants", ["home", "Home", "-"]),
+        ("starts", [36, 37]),
+        ("bar", [0]),
+        ("now", empty),
+        ("home-bar", ["-"]),
+        ("away", ["-"]),
+        ("hits", ["-"]),
+        ("hears", ["listening", 0]),
+    ]
