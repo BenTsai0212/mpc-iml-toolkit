@@ -72,6 +72,12 @@ must not control the engine (RFC 0007: the drums are the only controller).
 - The view says which case it is when there is less to show: the engine does not
   answer, another preset is loaded, no set is chosen, no clock, or the clock is not
   running.
+- The page has three tabs (#338): Play; Pads (the sixteen pads by their roles, lit
+  when their number in `pad-hits` goes up, and the pads of each role in words); and
+  Live (the engine, the pads in, the clock, the tempo, the set and the starts, each
+  with a light and its words, and the scenes with the note that starts each). Both new
+  pages come from `view.view` as Play does, and only show; the moment a pad lights is
+  the page's.
 
 ## Consequences
 
@@ -96,6 +102,5 @@ Follow-up work:
 - A person plays with the screen beside the engine (#330, `needs-human`): the drums
   light as they are hit, the line and the map follow the log of the same take, and
   the sound is not late or uneven.
-- Out of scope here: controls from the page, pages for the pads, the DAW connections
-  or making a set, replaying a take, a light that runs over the steps, starting the
+- Out of scope here: controls from the page, a page for making a set, replaying a take, a light that runs over the steps, starting the
   screen from `mpc-iml`.

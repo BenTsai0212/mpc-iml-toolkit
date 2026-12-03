@@ -291,3 +291,12 @@ def test_the_page_loads_nothing_from_another_host() -> None:
     assert 'new EventSource("/events")' in text
     assert not re.search(r"https?:|//[\w.-]+\.\w|@import|<link|src=", text, re.IGNORECASE)
     assert not re.search(r"url\(", text)
+
+
+def test_the_page_has_the_three_tabs_and_pages() -> None:
+    text = page().decode()
+    for name, key in (("play", "1"), ("pads", "2"), ("live", "3")):
+        assert f'data-page="{name}"' in text
+        assert f'id="page-{name}"' in text
+        assert f"({key})" in text
+    assert 'id="mpc"' in text and 'id="conn"' in text and 'id="livemap"' in text

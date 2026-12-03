@@ -391,3 +391,289 @@ def test_a_take_of_play_set(tmp_path: Path) -> None:
     assert shown["map"]["variants"][1]["way"] == "half-time"
     assert history.moved is not None and history.moved[2] == "slow"
     assert shown["hears"]["say"] == "Half-time"
+
+
+# Pads (#338)
+
+SET_ROLES = ["kick", "snare", "hat"] + ["other"] * 13
+DEFAULT = ["kick", "snare", "hat", "hat", "kick", "snare", "hat", "other"] + ["other"] * 8
+
+
+def pad(found: dict[str, Any], n: int) -> dict[str, Any]:
+    return next(p for p in found["pads"]["pads"] if p["pad"] == n)
+
+
+def test_the_pads_are_laid_out_as_on_the_controller() -> None:
+    found = shown(roles=DEFAULT)["pads"]
+    order = [p["pad"] for p in found["pads"]]
+    assert order == [13, 14, 15, 16, 9, 10, 11, 12, 5, 6, 7, 8, 1, 2, 3, 4]
+    assert [p["n"] for p in found["pads"]][:2] == ["13", "14"]
+    assert pad({"pads": found}, 1)["n"] == "01"
+
+
+def test_the_pads_with_the_default_roles() -> None:
+    found = shown(roles=DEFAULT)
+    assert found["pads"]["known"] is True
+    one = pad(found, 1)
+    assert (one["kind"], one["name"], one["sub"]) == ("kick", "Kick", "read")
+    assert (pad(found, 2)["kind"], pad(found, 2)["name"]) == ("snare", "Snare")
+    assert (pad(found, 4)["kind"], pad(found, 4)["name"]) == ("hat", "Hat")
+    eight = pad(found, 8)
+    assert (eight["kind"], eight["name"], eight["sub"]) == ("other", "Free", "yours")
+    for n in (15, 16):
+        assert (pad(found, n)["kind"], pad(found, n)["name"]) == ("ctl", "Never read")
+    lines = [(r["label"], r["text"], r["note"]) for r in found["pads"]["roles"]]
+    assert lines == [
+        ("Kick", "pads 1, 5", "the band reads them"),
+        ("Snare", "pads 2, 6", "the band reads them"),
+        ("Hat", "pads 3–4, 7", "the band reads them"),
+        ("Free", "pads 8–14", "the band does not read them"),
+        ("15–16", "never read", ""),
+    ]
+    assert "yours" in found["pads"]["note"] and "set file" in found["pads"]["note"]
+
+
+def test_the_pads_with_a_set_s_roles() -> None:
+    found = shown(roles=SET_ROLES[:15] + ["kick"])
+    lines = {r["label"]: r["text"] for r in found["pads"]["roles"]}
+    assert lines["Kick"] == "pad 1"
+    assert lines["Free"] == "pads 4–14"
+    assert next(r for r in found["pads"]["roles"] if r["label"] == "Kick")["note"] == (
+        "the band reads it"
+    )
+    assert pad(found, 16)["kind"] == "ctl"
+    assert pad(found, 9)["kind"] == "other"
+
+
+def test_a_role_with_no_pad() -> None:
+    found = shown(roles=["kick", "snare"] + ["other"] * 14)
+    hat = next(r for r in found["pads"]["roles"] if r["label"] == "Hat")
+    assert (hat["text"], hat["note"]) == ("no pad", "")
+
+
+def test_the_numbers_of_pad_hits() -> None:
+    hits = list(range(16))
+    found = shown(roles=DEFAULT, pad_hits=hits)
+    assert [pad(found, n)["hits"] for n in range(1, 17)] == hits
+    assert pad(shown(roles=DEFAULT), 1)["hits"] is None
+
+
+@pytest.mark.parametrize("mode", ["no-set", "needs-clock", "stopped", "playing"])
+def test_the_pads_in_each_mode_where_roles_are_known(mode: str) -> None:
+    play: dict[str, list[Any]] = {"roles": DEFAULT, "pad_hits": [1] * 16}
+    play.update(MODE_REPLIES[mode])
+    found = shown(**play)
+    assert found["mode"] == mode
+    assert found["pads"]["known"] is True
+    assert pad(found, 3)["hits"] == 1
+
+
+def test_the_pads_when_the_engine_does_not_answer_or_plays_another_preset() -> None:
+    gone = view(replies(roles=DEFAULT, pad_hits=[1] * 16), History(), False)["pads"]
+    assert gone["known"] is False and gone["roles"] == []
+    assert pad({"pads": gone}, 1)["kind"] == "" and pad({"pads": gone}, 1)["hits"] is None
+    assert pad({"pads": gone}, 15)["kind"] == "ctl"
+    other = view({"/mpciml/preset": ["ensemble", "0.1.0"]}, History(), True)["pads"]
+    assert other["known"] is False
+
+
+def test_the_drums_on_pads_are_the_drums_of_play() -> None:
+    found = shown(roles=DEFAULT, now=["K x.....x.", "S ....x...", "H x......."])
+    assert steps(found, "kick", "added") == [6]
+
+
+# Live (#338)
+
+MODE_REPLIES: dict[str, dict[str, list[Any]]] = {
+    "no-set": {"set": ["-"], "sets": ["a", "b"], "set_title": ["-"], "channel": ["-"]},
+    "needs-clock": {"clock": ["needs-clock"], "bar": ["-"]},
+    "stopped": {"bar": ["-"], "now": ["-"]},
+    "playing": {},
+}
+
+
+def connection(found: dict[str, Any], name: str) -> dict[str, Any]:
+    return next(c for c in found["live"]["connections"] if c["name"] == name)
+
+
+def with_clock(clock: list[Any], **play: list[Any]) -> dict[str, Any]:
+    return view({**replies(**play), "/mpciml/clock": clock}, History(), True)
+
+
+def test_the_connections_are_in_order() -> None:
+    names = [c["name"] for c in shown()["live"]["connections"]]
+    assert names == ["engine", "pads", "clock", "tempo", "set", "starts"]
+
+
+def test_the_engine_answering_or_not() -> None:
+    assert connection(shown(), "engine")["state"] == "up"
+    gone = view(replies(), History(), False)
+    assert (connection(gone, "engine")["state"], connection(gone, "engine")["text"]) == (
+        "off",
+        "not answering",
+    )
+    assert all(c["state"] == "off" for c in gone["live"]["connections"])
+
+
+def test_the_pads_without_the_input_reply() -> None:
+    none = connection(shown(), "pads")
+    assert (none["state"], none["text"], none["input"]) == ("off", "no hit yet", None)
+    found = connection(shown(last_hit=[3, 96], pad_hits=[0, 0, 2] + [0] * 13), "pads")
+    assert (found["state"], found["text"]) == ("up", "newest hit: pad 3, velocity 96")
+    assert found["count"] == 2
+
+
+def test_the_pads_with_the_input_reply() -> None:
+    ok = {**replies(last_hit=[3, 96]), "/mpciml/input": ["ok", "MPC Sample"]}
+    found = connection(view(ok, History(), True), "pads")
+    assert (found["state"], found["input"]) == ("up", "ok")
+    assert found["text"] == "MPC Sample · pad 3, velocity 96"
+    waiting = {**replies(), "/mpciml/input": ["waiting", "MPC"]}
+    found = connection(view(waiting, History(), True), "pads")
+    assert (found["state"], found["text"], found["input"]) == ("warn", "waiting for MPC", "waiting")
+
+
+@pytest.mark.parametrize(
+    ("clock", "state", "text"),
+    [
+        (["running", 120.0, 6, 1], "up", "running · bar 5"),
+        (["stopped", 120.0, 0, 0], "warn", "stopped: start Live to play"),
+        (["waiting", 0.0, 0, 0], "warn", "waiting: no clock from Live yet"),
+        (["lost", 120.0, 6, 1], "warn", "lost: the clock from Live stopped coming"),
+        (["off", 0.0, 0, 0], "off", "none: the engine was started without --clock"),
+    ],
+)
+def test_each_clock_status(clock: list[Any], state: str, text: str) -> None:
+    found = connection(with_clock(clock), "clock")
+    assert (found["state"], found["text"]) == (state, text)
+
+
+def test_the_engine_without_clock() -> None:
+    found = connection(shown(clock=["needs-clock"], bar=["-"]), "clock")
+    assert (found["state"], found["text"]) == (
+        "off",
+        "none: the engine was started without --clock",
+    )
+    assert connection(shown(), "clock")["state"] == "up"
+    missing = {k: v for k, v in replies().items() if k != "/mpciml/clock"}
+    assert connection(view(missing, History(), True), "clock")["text"] == "unknown"
+
+
+@pytest.mark.parametrize(
+    ("bpm", "tempo", "state", "text"),
+    [
+        (120.0, [120], "up", "Live 120 · the set's"),
+        (120.4, [120], "up", "Live 120.4 · the set's"),
+        (121.0, [120], "warn", "Live 121 · the set 120: not the set's"),
+        (92.0, [92.5], "up", "Live 92 · the set's"),
+        (92.0, [92.6], "warn", "Live 92 · the set 92.6: not the set's"),
+        (0.0, [120], "off", "Live unknown (no clock) · the set 120"),
+        (120.0, ["-"], "up", "Live 120 · no set"),
+    ],
+)
+def test_the_tempo(bpm: float, tempo: list[Any], state: str, text: str) -> None:
+    found = connection(with_clock(["running", bpm, 6, 1], tempo=tempo), "tempo")
+    assert (found["state"], found["text"]) == (state, text)
+
+
+def test_the_set() -> None:
+    found = connection(shown(), "set")
+    assert (found["state"], found["text"]) == ("up", "Test set (test)")
+    none = connection(shown(**MODE_REPLIES["no-set"]), "set")
+    assert (none["state"], none["text"]) == ("warn", "none chosen (a, b)")
+    empty = connection(shown(set=["-"], sets=[]), "set")
+    assert empty["text"] == "none chosen (no set files in sets/)"
+    skipped = connection(shown(skipped=[2]), "set")
+    assert (skipped["state"], skipped["text"]) == ("warn", "Test set (test) · 2 files skipped")
+    assert connection(shown(skipped=[0]), "set")["state"] == "up"
+
+
+def test_the_starts() -> None:
+    found = connection(shown(channel=[16]), "starts")
+    assert (found["state"], found["text"]) == ("up", "channel 16")
+    none = connection(shown(**MODE_REPLIES["no-set"]), "starts")
+    assert none["state"] == "off"
+
+
+def test_another_preset_on_live() -> None:
+    found = view(
+        {"/mpciml/preset": ["ensemble", "0.1.0"], "/mpciml/clock": ["running", 100.0, 2, 1]},
+        History(),
+        True,
+    )
+    assert connection(found, "engine")["state"] == "up"
+    assert connection(found, "set")["text"] == "none: play-set is not loaded"
+    assert connection(found, "clock")["state"] == "up"
+    assert connection(found, "tempo")["text"] == "Live 100 · no set"
+    assert found["live"]["scenes"] is None
+
+
+def test_the_scenes_without_a_break() -> None:
+    found = shown(starts=[36, 37, 38, 39], at=["slow", "verse"])["live"]
+    scenes = found["scenes"]
+    assert [v["name"] for v in scenes["variants"]] == ["home", "slow"]
+    assert [(r["level"], r["break"]) for r in scenes["rows"]] == [
+        ("chorus", False),
+        ("verse", False),
+    ]
+    assert [[c["note"] for c in r["cells"]] for r in scenes["rows"]] == [[37, 39], [36, 38]]
+    assert [[c["at"] for c in r["cells"]] for r in scenes["rows"]] == [
+        [False, False],
+        [False, True],
+    ]
+    assert "cannot see inside Live" in found["note"]
+
+
+def test_the_scenes_with_a_break() -> None:
+    scenes = shown(
+        **{"break": ["breakdown"]},
+        starts=[36, 37, 38, 40, 41, 42],
+        at=["home", "breakdown"],
+    )["live"]["scenes"]
+    assert [(r["level"], r["break"]) for r in scenes["rows"]] == [
+        ("chorus", False),
+        ("verse", False),
+        ("breakdown", True),
+    ]
+    assert [[c["note"] for c in r["cells"]] for r in scenes["rows"]] == [
+        [37, 41],
+        [36, 40],
+        [38, 42],
+    ]
+    assert scenes["rows"][2]["cells"][0]["at"] is True
+
+
+@pytest.mark.parametrize("mode", ["needs-clock", "stopped", "playing"])
+def test_the_scenes_in_each_mode_with_a_set(mode: str) -> None:
+    found = shown(starts=[36, 37, 38, 39], **MODE_REPLIES[mode])
+    assert found["mode"] == mode
+    assert found["live"]["scenes"] is not None
+
+
+def test_live_is_drawn_in_every_mode() -> None:
+    cases = [
+        view(replies(), History(), False),
+        view({"/mpciml/preset": ["ensemble", "0.1.0"]}, History(), True),
+        view({}, History(), True),
+        *(shown(**MODE_REPLIES[m]) for m in MODE_REPLIES),
+    ]
+    for found in cases:
+        assert len(found["live"]["connections"]) == 6
+        assert all(c["text"] for c in found["live"]["connections"])
+    assert shown(**MODE_REPLIES["no-set"])["live"]["scenes"] is None
+
+
+def test_pads_and_live_with_the_replies_of_play_set(tmp_path: Path) -> None:
+    write_set(tmp_path)
+    rig = Rig(tmp_path)
+    rig.start()
+    rig.bar(0, HOME)
+    rig.until(BAR + 1)
+    engine = {"/mpciml/preset": ["play-set", "0.1.0"], "/mpciml/clock": ["running", 120.0, 1, 1]}
+    found = view({**engine, **{P + k: v for k, v in rig.state().items()}}, History(), True)
+    assert found["pads"]["known"] is True
+    assert sum(p["hits"] for p in found["pads"]["pads"]) > 0
+    assert connection(found, "pads")["text"].startswith("newest hit: pad ")
+    assert connection(found, "starts")["text"].startswith("channel ")
+    assert found["live"]["scenes"] is not None
+    assert all(c["note"] is not None for r in found["live"]["scenes"]["rows"] for c in r["cells"])

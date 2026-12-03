@@ -125,7 +125,7 @@ h1 span { color: var(--amber); }
 .clip.at span, .clip.next span { font-weight: 700; }
 .link { margin-left: 0.4em; }
 .link.lost { color: var(--varied); }
-.panel.quiet .mod:not(.lcd) { opacity: 0.45; }
+.panel.quiet #page-play .mod:not(.lcd) { opacity: 0.45; }
 .tags em { color: var(--dim); font-family: var(--mono); font-size: 0.92em; text-transform: uppercase; }
 .last.none { color: var(--dim); }
 .modhead > .lab { flex: none; white-space: nowrap; }
@@ -134,12 +134,53 @@ h1 span { color: var(--amber); }
 .box.sm b { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .status:empty { display: none; }
 .tags .lab { flex: none; white-space: nowrap; }
+.page[hidden] { display: none; }
+.page.padspage { grid-template-columns: 33em minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; }
+.page.livepage { grid-template-columns: 30em minmax(0, 1fr); }
+.tabs { display: flex; gap: 0.2em; background: var(--inset); border: 1px solid #000; border-radius: 0.45em; padding: 0.2em; box-shadow: inset 0 0.15em 0.4em rgba(0, 0, 0, 0.7); }
+.tabs button { height: 2em; min-width: 4.4em; font: inherit; font-weight: 600; letter-spacing: 0.1em; text-transform: uppercase; cursor: pointer; border: 1px solid transparent; border-radius: 0.3em; background: none; box-shadow: none; color: var(--dim); }
+.tabs button[aria-selected="true"] { background: linear-gradient(#4a4c54, #393b42); color: var(--amber); border-color: #17181b; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12); }
+.mono { font-family: var(--mono); font-weight: 400; text-transform: uppercase; }
+.note { font-family: var(--mono); font-size: 0.86em; line-height: 1.45; color: var(--dim); text-transform: uppercase; }
+.note b { font-weight: 400; color: var(--amber); }
+.mpc { grid-row: 1 / 3; }
+.mpcgrid { flex: 1; min-height: 0; aspect-ratio: 1; align-self: center; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); grid-template-rows: repeat(4, minmax(0, 1fr)); gap: 0.7em; }
+.mpad { height: auto; min-width: 0; padding: 0.5em 0.65em; display: flex; flex-direction: column; justify-content: space-between; align-items: flex-start; text-align: left; border-radius: 0.55em; background: #15161a; border: 1px dashed #4a4d55; color: var(--dim); box-shadow: inset 0 -0.3em 0 rgba(0, 0, 0, 0.45); }
+.mpad .n { font-family: var(--mono); font-weight: 400; font-size: 0.85em; letter-spacing: 0; }
+.mpad .r { font-size: 1.3em; font-weight: 700; letter-spacing: 0.1em; line-height: 1; text-transform: uppercase; }
+.mpad .r small { display: block; font-family: var(--mono); font-size: 0.55em; font-weight: 400; letter-spacing: 0; padding-top: 0.35em; }
+.mpad.kick, .mpad.snare, .mpad.hat { background: #3a372f; border: 1px solid #0b0b0d; border-top: 0.35em solid var(--rc); color: var(--white); }
+.mpad.kick, .roles .kick { --rc: var(--amber); } .mpad.snare, .roles .snare { --rc: var(--white); } .mpad.hat, .roles .hat { --rc: #9aa0ad; }
+.mpad.ctl { opacity: 0.5; cursor: default; }
+.mpad.other .r, .mpad.ctl .r { font-size: 1em; font-weight: 600; }
+.mpad.hit { background: var(--white); color: #14151d; border-color: var(--white); box-shadow: 0 0 1.4em rgba(243, 241, 234, 0.55); opacity: 1; }
+.roles { display: grid; grid-template-columns: auto auto minmax(0, 1fr); gap: 0.7em 1em; align-items: baseline; }
+.roles i { width: 0.9em; height: 0.9em; border-radius: 0.2em; align-self: center; background: var(--rc); }
+.roles i.other, .roles i.ctl { background: none; border: 1px dashed #5b5f69; }
+.roles b { font-size: 1.05em; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: var(--white); }
+.roles span { font-family: var(--mono); font-size: 0.9em; text-transform: uppercase; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.roles span em { font-style: normal; color: var(--dim); }
+.conn { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 1.15em 0.9em; align-items: center; margin-top: 0.4em; }
+.conn .led { width: 0.9em; height: 0.9em; --t: #6fe08a; }
+.conn .led.warn { --t: var(--amber); }
+.conn .led.blink { --t: var(--white); }
+.conn div { min-width: 0; display: flex; flex-direction: column; gap: 0.15em; }
+.conn div b { font-size: 1.05em; color: var(--white); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.clip.live { justify-content: space-between; min-height: 3.4em; color: var(--text); }
+.clip.live.at { color: #14151d; }
+.clip.live.brk { border-style: dashed; }
 </style>
 </head>
 <body>
 <div class="wrap"><div class="device"><div class="panel" id="panel">
   <div class="top">
-    <h1>PLAY<span>·</span>SET</h1><span class="lab link" id="link"></span>
+    <h1>PLAY<span>·</span>SET</h1>
+    <div class="tabs" role="tablist" aria-label="Pages">
+      <button type="button" role="tab" data-page="play" aria-selected="true" title="Play (1)">Play</button>
+      <button type="button" role="tab" data-page="pads" aria-selected="false" title="Pads (2)">Pads</button>
+      <button type="button" role="tab" data-page="live" aria-selected="false" title="Live (3)">Live</button>
+    </div>
+    <span class="lab link" id="link"></span>
     <span class="grow"></span>
     <div class="box"><span class="lab">BPM</span><b id="bpm">---</b></div>
     <div class="box"><span class="lab">Bar</span><b id="barno">000</b></div>
@@ -181,6 +222,32 @@ h1 span { color: var(--amber); }
         <div class="holdleds" id="hold"></div>
         <span class="cap" id="holdcap">bars held</span>
       </div>
+    </div>
+   </div>
+   <div class="page padspage" id="page-pads" hidden>
+    <div class="mod mpc">
+      <div class="modhead"><span class="lab">MPC pads</span></div>
+      <div class="mpcgrid" id="mpc"></div>
+    </div>
+    <div class="mod">
+      <div class="modhead"><span class="lab">What each pad is</span></div>
+      <div class="roles" id="roles"></div>
+      <p class="note" id="rolesnote" style="margin-top:auto"></p>
+    </div>
+    <div class="mod">
+      <div class="modhead"><span class="lab">What the band reads from them</span><span class="key"><i style="background:#3a372f"></i>your groove<i style="background:var(--white)"></i>on it<i style="background:var(--amber)"></i>added</span></div>
+      <div class="seq" id="seq2"></div>
+    </div>
+   </div>
+   <div class="page livepage" id="page-live" hidden>
+    <div class="mod">
+      <div class="modhead"><span class="lab">Connections</span></div>
+      <div class="conn" id="conn"></div>
+      <p class="note" id="livenote" style="margin-top:auto"></p>
+    </div>
+    <div class="mod">
+      <div class="modhead"><span class="lab">Scenes in Live</span><span class="key">one note starts one scene</span></div>
+      <div class="session" id="livemap"></div>
     </div>
    </div>
   </div>
@@ -259,7 +326,7 @@ h1 span { color: var(--amber); }
     });
     fill(box, cells);
   }
-  function drums(v) {
+  function seq(box, v) {
     var cells = [];
     v.drums.rows.forEach(function (row) {
       cells.push(el("span", "lab q", row.label));
@@ -271,7 +338,11 @@ h1 span { color: var(--amber); }
         cells.push(pad);
       });
     });
-    fill($("seq"), cells);
+    fill(box, cells);
+  }
+  function drums(v) {
+    seq($("seq"), v);
+    seq($("seq2"), v);
     var tags = [];
     if (v.last_bar === null) {
       if (v.mode === "playing") { tags.push(el("em", null, "your groove is not found yet")); }
@@ -330,9 +401,116 @@ h1 span { color: var(--amber); }
       last.textContent = v.mode === "playing" ? "The band has not moved yet" : "";
     }
   }
+  var LIT_MS = 180;
+  var seen = null;
+  var seenCount = null;
+  var lit = {};
+  var last = null;
+  var timer = null;
+  function lights(v) {
+    var now = Date.now();
+    var counts = {};
+    v.pads.pads.forEach(function (pad) {
+      var before = seen === null ? null : seen[pad.pad];
+      if (before !== null && before !== undefined && pad.hits !== null && pad.hits > before) { lit[pad.pad] = now + LIT_MS; }
+      counts[pad.pad] = pad.hits;
+    });
+    seen = counts;
+    v.live.connections.forEach(function (c) {
+      if (c.name !== "pads") { return; }
+      if (seenCount !== null && c.count !== null && c.count > seenCount) { lit.input = now + LIT_MS; }
+      seenCount = c.count;
+    });
+  }
+  function isLit(key) { return lit[key] !== undefined && lit[key] > Date.now(); }
+  function later() {
+    if (timer !== null) { clearTimeout(timer); }
+    timer = setTimeout(function () { timer = null; if (last) { pads(last); live(last); } }, LIT_MS + 10);
+  }
+  function pads(v) {
+    var p = v.pads;
+    fill($("mpc"), p.pads.map(function (pad) {
+      var e = el("div", "mpad" + (pad.kind ? " " + pad.kind : ""));
+      e.appendChild(el("span", "n", pad.n));
+      var r = el("span", "r", pad.name);
+      r.appendChild(el("small", null, pad.sub));
+      e.appendChild(r);
+      e.classList.toggle("hit", isLit(pad.pad));
+      return e;
+    }));
+    var lines = [];
+    p.roles.forEach(function (line) {
+      lines.push(el("i", line.kind));
+      lines.push(el("b", null, line.label));
+      var span = el("span", null, line.text + " ");
+      if (line.note) { span.appendChild(el("em", null, "· " + line.note)); }
+      lines.push(span);
+    });
+    if (!p.known) { lines.push(el("i", "other"), el("b", null, "-"), el("span", null, "roles unknown")); }
+    fill($("roles"), lines);
+    $("rolesnote").textContent = p.note;
+  }
+  function live(v) {
+    var rows = [];
+    v.live.connections.forEach(function (c) {
+      var blink = c.name === "pads" && isLit("input");
+      var led = el("i", "led" + (c.state === "off" && !blink ? "" : " on") + (c.state === "warn" ? " warn" : "") + (blink ? " blink" : ""));
+      var block = el("div");
+      block.appendChild(el("span", "lab", c.label));
+      var b = el("b", "mono", c.text);
+      b.title = c.text;
+      block.appendChild(b);
+      rows.push(led, block);
+    });
+    fill($("conn"), rows);
+    $("livenote").textContent = v.live.note;
+    var box = $("livemap");
+    var m = v.live.scenes;
+    if (!m) { fill(box, []); return; }
+    box.style.gridTemplateColumns = "repeat(" + m.variants.length + ", minmax(0, 1fr))";
+    box.style.gridTemplateRows = "auto repeat(" + m.rows.length + ", minmax(0, 1fr))";
+    var cells = [];
+    m.variants.forEach(function (variant) {
+      var head = el("div", "head", variant.title);
+      head.style.setProperty("--c", colour(variant.colour));
+      head.appendChild(el("small", null, variant.way));
+      cells.push(head);
+    });
+    m.rows.forEach(function (row) {
+      row.cells.forEach(function (cell, i) {
+        var clip = el("div", "clip live row" + (cell.at ? " at" : "") + (row.break ? " brk" : ""));
+        clip.style.setProperty("--c", colour(m.variants[i].colour));
+        clip.appendChild(el("b", null, row.level));
+        clip.appendChild(el("span", null, cell.note === null ? "no note" : "note " + cell.note));
+        cells.push(clip);
+      });
+    });
+    fill(box, cells);
+  }
+  var PAGES = ["play", "pads", "live"];
+  function choose(name) {
+    if (PAGES.indexOf(name) < 0) { name = "play"; }
+    PAGES.forEach(function (page) { $("page-" + page).hidden = page !== name; });
+    document.querySelectorAll(".tabs button").forEach(function (b) {
+      b.setAttribute("aria-selected", b.getAttribute("data-page") === name ? "true" : "false");
+    });
+    try { localStorage.setItem("mpc-iml-screen-page", name); } catch (e) { /* not kept */ }
+  }
+  document.querySelectorAll(".tabs button").forEach(function (b) {
+    b.addEventListener("click", function () { choose(b.getAttribute("data-page")); });
+  });
+  document.addEventListener("keydown", function (event) {
+    if (event.altKey || event.ctrlKey || event.metaKey) { return; }
+    var i = ["1", "2", "3"].indexOf(event.key);
+    if (i >= 0) { choose(PAGES[i]); }
+  });
+  try { choose(localStorage.getItem("mpc-iml-screen-page") || "play"); } catch (e) { choose("play"); }
   function draw(v) {
     $("panel").classList.toggle("quiet", v.mode !== "playing");
-    top(v); lcd(v); map(v); drums(v); meters(v); take(v);
+    last = v;
+    lights(v);
+    top(v); lcd(v); map(v); drums(v); meters(v); take(v); pads(v); live(v);
+    later();
   }
   function link(ok) {
     var e = $("link");
@@ -341,7 +519,7 @@ h1 span { color: var(--amber); }
   }
   function connect() {
     var source = new EventSource("/events");
-    source.onopen = function () { link(true); };
+    source.onopen = function () { link(true); seen = null; seenCount = null; lit = {}; };
     source.onmessage = function (event) { draw(JSON.parse(event.data)); };
     source.onerror = function () {
       link(false);

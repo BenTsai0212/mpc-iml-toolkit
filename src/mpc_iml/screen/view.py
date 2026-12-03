@@ -2,7 +2,11 @@
 
 No I/O: `remember` keeps a short history from a snapshot of the replies, and `view`
 makes, from the replies and that history, one JSON object with everything the page
-draws, the words for a person included. The page only draws it.
+draws, the words for a person included. The page only draws it. Besides Play, the
+view has two more pages (#338): `pads` (the sixteen pads by their roles and their hits)
+and `live` (each connection with a light and its words, and the scenes with the note
+that starts each); the moment a pad lights is the page's, which compares the numbers
+of `pad-hits` it had.
 
 The replies are kept by address, the newest arguments of each (`Replies`). The
 replies of `play-set` are under `/mpciml/preset/play-set/` (ADR 0009, `playset`).
@@ -12,7 +16,7 @@ import dataclasses
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from mpc_iml.grooves import STEPS
+from mpc_iml.grooves import CONTROL_PADS, STEPS
 from mpc_iml.grooves.feel import VARIED_STEPS
 from mpc_iml.setmap import PHRASE
 
@@ -24,9 +28,12 @@ __all__ = [
     "PRESET",
     "SURE",
     "TAKE_BARS",
+    "TEMPO_DIFF",
     "History",
     "Replies",
     "last_bar",
+    "live",
+    "pads",
     "remember",
     "view",
 ]
@@ -478,4 +485,268 @@ def view(replies: Replies, history: History, alive: bool) -> dict[str, Any]:
         "last_bar": last_bar(_get(replies, "read"), _get(replies, "home-bar")) if playing else None,
         "meters": _meters(replies, history if playing else History(), playing),
         "take": _take(history, variants, levels) if playing else {"bars": [], "moved": None},
+        "pads": pads(replies, mode),
+        "live": live(replies, mode),
+    }
+
+
+# Pads (#338)
+
+_PADS = 16
+_GRID = tuple(tuple(range(row * 4 + 1, row * 4 + 5)) for row in (3, 2, 1, 0))
+"""The pads as on the controller, the top row first: pad 1 bottom left, 16 top right."""
+_KINDS = {"kick": "Kick", "snare": "Snare", "hat": "Hat", "other": "Free"}
+_READ = tuple(p + 1 for p in range(_PADS) if p not in CONTROL_PADS)
+_NEVER = tuple(p + 1 for p in sorted(CONTROL_PADS))
+
+
+def _numbers(pads: Sequence[int]) -> str:
+    """`pads` in words: "pad 1", "pads 1, 5", "pads 4–14"; "no pad" for none."""
+    runs: list[list[int]] = []
+    for pad in sorted(pads):
+        if runs and pad == runs[-1][-1] + 1:
+            runs[-1].append(pad)
+        else:
+            runs.append([pad])
+    if not runs:
+        return "no pad"
+    text = ", ".join(str(r[0]) if len(r) == 1 else f"{r[0]}–{r[-1]}" for r in runs)
+    return f"{'pad' if len(pads) == 1 else 'pads'} {text}"
+
+
+def _roles(replies: Replies, mode: str) -> list[str] | None:
+    """The roles of pads 1 to 16 (`roles`), `None` when unknown."""
+    if mode in ("offline", "other-preset"):
+        return None
+    args = _get(replies, "roles")
+    if not args or len(args) < _PADS or args[0] == "-":
+        return None
+    return [str(a) if str(a) in _KINDS else "other" for a in args[:_PADS]]
+
+
+def _hits(replies: Replies, mode: str) -> list[int] | None:
+    """The number of hits of pads 1 to 16 (`pad-hits`), `None` when unknown."""
+    if mode in ("offline", "other-preset"):
+        return None
+    args = _get(replies, "pad-hits")
+    if not args or len(args) < _PADS:
+        return None
+    return [_int(a) or 0 for a in args[:_PADS]]
+
+
+def pads(replies: Replies, mode: str) -> dict[str, Any]:
+    """The page Pads: the sixteen pads in the order they are drawn (the top row first),
+    each with its role and its number of hits, and the pads of each role in words."""
+    roles = _roles(replies, mode)
+    hits = _hits(replies, mode)
+    grid = []
+    for row in _GRID:
+        for pad in row:
+            if pad in _NEVER:
+                kind, name, sub = "ctl", "Never read", "15–16"
+            elif roles is None:
+                kind, name, sub = "", "", ""
+            else:
+                kind = roles[pad - 1]
+                name, sub = _KINDS[kind], "yours" if kind == "other" else "read"
+            count = hits[pad - 1] if hits is not None else None
+            grid.append(
+                {
+                    "pad": pad,
+                    "n": f"{pad:02d}",
+                    "kind": kind,
+                    "name": name,
+                    "sub": sub,
+                    "hits": count,
+                }
+            )
+    lines = []
+    if roles is not None:
+        for kind, name in _KINDS.items():
+            found = [p for p in _READ if roles[p - 1] == kind]
+            many = len(found) > 1
+            if kind == "other":
+                note = "the band does not read them" if many else "the band does not read it"
+            else:
+                note = "the band reads them" if many else "the band reads it"
+            lines.append(
+                {
+                    "kind": kind,
+                    "label": name,
+                    "text": _numbers(found),
+                    "note": note if found else "",
+                }
+            )
+        never = f"{_NEVER[0]}–{_NEVER[-1]}"
+        lines.append({"kind": "ctl", "label": never, "text": "never read", "note": ""})
+    return {
+        "known": roles is not None,
+        "pads": grid,
+        "roles": lines,
+        "note": "Free pads are yours: load any sound, the band does not read them."
+        " The roles come from the set file (or the defaults when it names none).",
+    }
+
+
+# Live (#338)
+
+TEMPO_DIFF = 0.5
+"""Live's tempo and the set's need attention when they differ by more than this (BPM)."""
+
+_CLOCK = {
+    "running": ("up", "running"),
+    "stopped": ("warn", "stopped: start Live to play"),
+    "waiting": ("warn", "waiting: no clock from Live yet"),
+    "lost": ("warn", "lost: the clock from Live stopped coming"),
+}
+
+
+def _bpm(value: Any) -> str:
+    rounded = round(float(value), 1)
+    return str(int(rounded)) if rounded.is_integer() else str(rounded)
+
+
+def _line(name: str, label: str, state: str, text: str) -> dict[str, Any]:
+    return {"name": name, "label": label, "state": state, "text": text}
+
+
+def _engine_line(alive: bool) -> dict[str, Any]:
+    return _line(
+        "engine", "Engine", "up" if alive else "off", "answering" if alive else "not answering"
+    )
+
+
+def _pads_line(replies: Replies, mode: str) -> dict[str, Any]:
+    if mode == "offline":
+        return _line("pads", "MPC pads in", "off", "unknown: the engine does not answer")
+    last = _get(replies, "last-hit")
+    hit = None
+    if last and len(last) >= 2 and last[0] != "-":
+        hit = f"pad {last[0]}, velocity {last[1]}"
+    hits = _hits(replies, mode)
+    found = _line(
+        "pads", "MPC pads in", "up" if hit else "off", f"newest hit: {hit}" if hit else "no hit yet"
+    )
+    found["count"] = sum(hits) if hits is not None else None
+    found["input"] = None
+    port = replies.get("/mpciml/input")
+    if port and len(port) >= 2:
+        status, text = str(port[0]), str(port[1])
+        found["input"] = status
+        newest = f" · {hit}" if hit else ""
+        if status == "ok":
+            found["state"], found["text"] = "up", f"{text}{newest}"
+        elif status == "waiting":
+            found["state"], found["text"] = "warn", f"waiting for {text}{newest}"
+        elif status == "replay":
+            found["state"], found["text"] = "up", f"replaying a recording{newest}"
+    return found
+
+
+def _clock_line(replies: Replies, mode: str, bar: int | None) -> dict[str, Any]:
+    label = "Clock from Live"
+    if mode == "offline":
+        return _line("clock", label, "off", "unknown: the engine does not answer")
+    clock = replies.get("/mpciml/clock") or []
+    status = str(clock[0]) if clock else "-"
+    if _one(replies, "clock") == "needs-clock" or status == "off":
+        return _line("clock", label, "off", "none: the engine was started without --clock")
+    if status not in _CLOCK:
+        return _line("clock", label, "off", "unknown")
+    state, text = _CLOCK[status]
+    if status == "running" and bar is not None:
+        text = f"running · bar {bar}"
+    return _line("clock", label, state, text)
+
+
+def _tempo_line(replies: Replies, mode: str) -> dict[str, Any]:
+    if mode == "offline":
+        return _line("tempo", "Tempo", "off", "unknown: the engine does not answer")
+    clock = replies.get("/mpciml/clock") or []
+    live = clock[1] if len(clock) > 1 and isinstance(clock[1], int | float) and clock[1] else None
+    wanted = _one(replies, "tempo") if mode != "other-preset" else None
+    wanted = wanted if isinstance(wanted, int | float) and not isinstance(wanted, bool) else None
+    of_set = f"the set {_bpm(wanted)}" if wanted is not None else "no set"
+    if live is None:
+        return _line("tempo", "Tempo", "off", f"Live unknown (no clock) · {of_set}")
+    if wanted is None:
+        return _line("tempo", "Tempo", "up", f"Live {_bpm(live)} · {of_set}")
+    if abs(float(live) - float(wanted)) > TEMPO_DIFF:
+        return _line("tempo", "Tempo", "warn", f"Live {_bpm(live)} · {of_set}: not the set's")
+    return _line("tempo", "Tempo", "up", f"Live {_bpm(live)} · the set's")
+
+
+def _set_line(replies: Replies, mode: str) -> dict[str, Any]:
+    if mode == "offline":
+        return _line("set", "Set", "off", "unknown: the engine does not answer")
+    if mode == "other-preset":
+        return _line("set", "Set", "off", "none: play-set is not loaded")
+    skipped = _int(_one(replies, "skipped")) or 0
+    chosen = _one(replies, "set")
+    if chosen is None:
+        sets = [str(s) for s in _get(replies, "sets") or [] if s != "-"]
+        there = ", ".join(sets) if sets else "no set files in sets/"
+        found = _line("set", "Set", "warn", f"none chosen ({there})")
+    else:
+        title = _one(replies, "set-title")
+        found = _line(
+            "set", "Set", "up", f"{title} ({chosen})" if title is not None else str(chosen)
+        )
+    if skipped:
+        found["state"] = "warn"
+        found["text"] += f" · {_count(skipped, 'file', 'files')} skipped"
+    return found
+
+
+def _starts_line(replies: Replies, mode: str) -> dict[str, Any]:
+    label = "Starts out to Live"
+    if mode == "offline":
+        return _line("starts", label, "off", "unknown: the engine does not answer")
+    channel = _int(_one(replies, "channel")) if mode != "other-preset" else None
+    if channel is None:
+        return _line("starts", label, "off", "none: no set chosen")
+    return _line("starts", label, "up", f"channel {channel}")
+
+
+def _scenes(replies: Replies, mode: str) -> dict[str, Any] | None:
+    """The scenes of the set: variants by levels, the highest on top, then the break;
+    each cell with the note that starts it and whether the band is in it."""
+    if mode in ("offline", "other-preset") or _one(replies, "set") is None:
+        return None
+    variants = _variants(replies)
+    levels = _levels(replies)
+    if not variants or not levels:
+        return None
+    brk = _one(replies, "break")
+    places = [*levels, *([str(brk)] if brk is not None else [])]
+    notes = [_int(n) for n in _get(replies, "starts") or []]
+    at = _pair(replies, "at")
+    rows = []
+    for place in [*reversed(levels), *places[len(levels) :]]:
+        cells = []
+        for i, v in enumerate(variants):
+            k = i * len(places) + places.index(place)
+            note = notes[k] if k < len(notes) else None
+            cells.append({"note": note, "at": at == (v["name"], place)})
+        rows.append({"level": place, "break": place not in levels, "cells": cells})
+    return {"variants": variants, "rows": rows}
+
+
+def live(replies: Replies, mode: str) -> dict[str, Any]:
+    """The page Live: the connections, each with a light (`up`, `warn` or `off`) and
+    its words, and the scenes of the set."""
+    alive = mode != "offline"
+    bar = _int(_one(replies, "bar")) if mode == "playing" else None
+    return {
+        "connections": [
+            _engine_line(alive),
+            _pads_line(replies, mode),
+            _clock_line(replies, mode, bar),
+            _tempo_line(replies, mode),
+            _set_line(replies, mode),
+            _starts_line(replies, mode),
+        ],
+        "scenes": _scenes(replies, mode),
+        "note": "The engine cannot see inside Live: this page shows what the engine sent,"
+        " not which scene Live plays.",
     }
