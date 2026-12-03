@@ -55,3 +55,4 @@ ADR（Architecture Decision Record）記錄「決定了什麼、為什麼、放�
 | [0014](0014-band-files.md) | Band files | Proposed |
 | [0015](0015-generator-files.md) | Generator files | Proposed |
 | [0016](0016-set-files.md) | Set files | Proposed |
+| [0017](0017-the-screen-of-play-set.md) | The screen of `play-set` | Proposed |

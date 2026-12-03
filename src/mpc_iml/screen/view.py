@@ -1,0 +1,481 @@
+"""What the screen of `play-set` shows (#330), made from the engine's replies.
+
+No I/O: `remember` keeps a short history from a snapshot of the replies, and `view`
+makes, from the replies and that history, one JSON object with everything the page
+draws, the words for a person included. The page only draws it.
+
+The replies are kept by address, the newest arguments of each (`Replies`). The
+replies of `play-set` are under `/mpciml/preset/play-set/` (ADR 0009, `playset`).
+"""
+
+import dataclasses
+from collections.abc import Mapping, Sequence
+from typing import Any
+
+from mpc_iml.grooves import STEPS
+from mpc_iml.grooves.feel import VARIED_STEPS
+from mpc_iml.setmap import PHRASE
+
+__all__ = [
+    "HEARS",
+    "METER_BARS",
+    "MODES",
+    "MOVE_WORDS",
+    "PRESET",
+    "SURE",
+    "TAKE_BARS",
+    "History",
+    "Replies",
+    "last_bar",
+    "remember",
+    "view",
+]
+
+PRESET = "play-set"
+_PREFIX = f"/mpciml/preset/{PRESET}/"
+
+Replies = Mapping[str, Sequence[Any]]
+"""The newest arguments of every reply, by address."""
+
+TAKE_BARS = 64
+"""The bars the take keeps."""
+
+METER_BARS = 16
+"""The bars the meters VARIATION and DENSITY show."""
+
+MODES = ("offline", "other-preset", "no-set", "needs-clock", "stopped", "playing")
+"""What the view is, in the order they are checked: the first five have less to show."""
+
+MOVE_WORDS = {
+    "half-time": "Half-time",
+    "double-time": "Double-time",
+    "four-on-the-floor": "Four on the floor",
+    "hats-16ths": "Hats in 16ths",
+    "hats-8ths": "Hats in 8ths",
+    "lighter": "Lighter",
+    "heavier": "Heavier",
+    "varied": "Playing around",
+}
+"""The words of every move of `grooves.feel.MOVES`."""
+
+HEARS = {
+    ("home", 2): ("On your groove", "the band stays with you"),
+    ("home", 1): ("Coming back?", "that bar was your groove again · one more bar"),
+    ("varied", 2): ("Playing around", "same backbeat, away from your groove"),
+    ("varied", 1): ("Starting to play?", "one bar away from your groove · one more bar"),
+    ("half-time", 2): ("Half-time", "the snare sits on beat 3"),
+    ("half-time", 1): ("Half-time?", "snare moved to beat 3 · one more bar"),
+    ("four-on-the-floor", 2): ("Four on the floor", "a kick on every beat"),
+    ("four-on-the-floor", 1): ("Four on the floor?", "kick on every beat · one more bar"),
+    ("fill", 2): ("Fill", "the end of your phrase left the groove"),
+    ("sparse", 2): ("Loosening up", "fewer hits, more space"),
+    ("listening", 1): ("Listening", "play your groove twice and the band has it"),
+    ("listening", 0): ("Listening", "play your groove twice and the band has it"),
+}
+"""The line and the line under it of `hears`, other than the other moves."""
+
+SURE = {0: "", 1: "heard once", 2: "sure"}
+"""The words beside the two lights of `hears`."""
+
+_WHY = {"move": "move", "fill": "fill", "sparse": "sparse bar", "half-time": "half-time"}
+_ROLES = (
+    ("kick", "K", "Kick", "kick", "kicks"),
+    ("snare", "S", "Snare", "snare", "snares"),
+    ("hat", "H", "Hats", "hat", "hats"),
+)
+"""Each role: its name, the letter of its row, its label and its words."""
+_BEATS = frozenset({0, 4, 8, 12})
+_EIGHTHS = frozenset(range(0, STEPS, 2))
+_BACKBEAT = frozenset({4, 12})
+_PICKUP = frozenset({14, 15})
+_WORDS = 4
+"""The most items of the words of the last bar."""
+
+
+@dataclasses.dataclass(frozen=True)
+class History:
+    """What the screen keeps of the take: the set and the last bar it was kept for,
+    where the band was in each bar (bar, variant, level), the `away` and `hits` of the
+    bars read (`None` for `-`), where the band is about to go (variant, level, why) and
+    the last time it went somewhere (bar, why, variant, level)."""
+
+    set: str | None = None
+    bar: int | None = None
+    bars: tuple[tuple[int, str, str], ...] = ()
+    reads: tuple[tuple[int | None, int | None], ...] = ()
+    going: tuple[str, str, str] | None = None
+    moved: tuple[int, str, str, str] | None = None
+
+
+def _get(replies: Replies, name: str) -> Sequence[Any] | None:
+    return replies.get(_PREFIX + name)
+
+
+def _one(replies: Replies, name: str) -> Any:
+    """The first argument of a reply of `play-set`; `None` when missing or `-`."""
+    args = _get(replies, name)
+    if not args or args[0] == "-":
+        return None
+    return args[0]
+
+
+def _int(value: Any) -> int | None:
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        return None
+    return int(value)
+
+
+def _pair(replies: Replies, name: str) -> tuple[str, str] | None:
+    args = _get(replies, name)
+    if not args or len(args) < 2 or args[0] == "-":
+        return None
+    return (str(args[0]), str(args[1]))
+
+
+def remember(history: History, replies: Replies) -> History:
+    """The history after a snapshot of the replies of `play-set`: it begins again when
+    `bar` goes back (to 0) or the set changes; a new bar keeps where the band is and the
+    `away` and `hits` of the bar read at its bar line."""
+    chosen = _one(replies, "set")
+    chosen = str(chosen) if chosen is not None else None
+    if chosen != history.set:
+        history = History(set=chosen)
+    bar = _int(_one(replies, "bar"))
+    at = _pair(replies, "at")
+    if bar is None or at is None:
+        return history
+    if history.bar is not None and bar < history.bar:
+        history = History(set=chosen)
+    moved = history.moved
+    if history.bar is not None and bar > history.bar and history.bars:
+        last = history.bars[-1]
+        if (last[1], last[2]) != at:
+            why = history.going[2] if history.going is not None else "-"
+            moved = (bar, why, *at)
+    bars = history.bars
+    reads = history.reads
+    if history.bar is None or bar > history.bar:
+        bars = (*bars, (bar, *at))[-TAKE_BARS:]
+        if bar > 0:
+            away = _int(_one(replies, "away"))
+            hits = _int(_one(replies, "hits"))
+            reads = (*reads, (away, hits))[-METER_BARS:]
+    else:
+        bars = (*bars[:-1], (bar, *at))
+    nxt = _get(replies, "next")
+    going = None
+    if nxt and len(nxt) >= 3 and nxt[0] != "-" and (str(nxt[0]), str(nxt[1])) != at:
+        going = (str(nxt[0]), str(nxt[1]), str(nxt[2]))
+    return History(chosen, bar, bars, reads, going, moved)
+
+
+def _rows(args: Sequence[Any] | None) -> dict[str, frozenset[int]] | None:
+    """`K x...` rows (as `playset.rows`) by role; `None` for `-`."""
+    if not args or args[0] == "-":
+        return None
+    found: dict[str, frozenset[int]] = {}
+    for role, letter, *_ in _ROLES:
+        row = next((str(a) for a in args if str(a).startswith(letter + " ")), "")
+        found[role] = frozenset(i for i, c in enumerate(row[2:]) if c == "x")
+    return found
+
+
+def _unpaired(a: frozenset[int], b: frozenset[int]) -> tuple[list[int], list[int]]:
+    """The steps of `a` and of `b` left unpaired, a step paired with one of the other
+    that is the same step or one step away (as `grooves.feel.distance`)."""
+    free = sorted(b)
+    left: list[int] = []
+    for step in sorted(a):
+        for i, other in enumerate(free):
+            if other > step + 1:
+                left.append(step)
+                break
+            if other >= step - 1:
+                del free[i]
+                break
+        else:
+            left.append(step)
+    return left, free
+
+
+def _count(n: int, one: str, many: str) -> str:
+    return f"{n} {one if n == 1 else many}"
+
+
+def last_bar(read: Sequence[Any] | None, home: Sequence[Any] | None) -> list[str] | None:
+    """The bar last read (`read`) against the home bar (`home-bar`), in a drummer's
+    words: `["exactly your groove"]`, or up to four of the named cases and of the hits
+    added, left out or moved, by role; `None` before the home bar is found."""
+    r, h = _rows(read), _rows(home)
+    if r is None or h is None:
+        return None
+    named: list[str] = []
+    items: list[str] = []
+    for role, _letter, _label, one, many in _ROLES:
+        added, left = _unpaired(r[role], h[role])
+        if role == "kick" and _BEATS <= r[role] and not _BEATS <= h[role]:
+            named.append("kick on every beat")
+            continue
+        if role == "snare":
+            if 8 in r[role] and not r[role] & _BACKBEAT and h[role] & _BACKBEAT:
+                named.append("snare on beat 3")
+                continue
+            pickup = [s for s in added if s in _PICKUP]
+            if pickup:
+                named.append("snare pickup")
+                added.remove(pickup[0])
+        if role == "hat":
+            if h[role] and not r[role]:
+                named.append("no hats")
+                continue
+            if _EIGHTHS <= r[role] and not _EIGHTHS <= h[role]:
+                named.append("hats on every 8th")
+                continue
+        moved = min(len(added), len(left))
+        if len(added) > moved:
+            items.append("+" + _count(len(added) - moved, one, many))
+        if len(left) > moved:
+            items.append("−" + _count(len(left) - moved, one, many))
+        if moved:
+            items.append(_count(moved, one, many) + " moved")
+    words = (named + items)[:_WORDS]
+    return words or ["exactly your groove"]
+
+
+def _hears(replies: Replies) -> dict[str, Any]:
+    args = _get(replies, "hears") or ["-", 0]
+    what = str(args[0])
+    sure = _int(args[1]) if len(args) > 1 else 0
+    sure = max(0, min(2, sure or 0))
+    if (what, sure) in HEARS:
+        say, sub = HEARS[(what, sure)]
+    elif what in MOVE_WORDS:
+        say = MOVE_WORDS[what] + ("" if sure >= 2 else "?")
+        sub = "the band goes with it" if sure >= 2 else "one more bar"
+    elif what == "-":
+        say, sub = "—", ""
+    else:
+        say, sub = what, ""
+    return {"say": say, "sub": sub, "sure": sure, "sure_text": SURE[sure], "long": len(say) > 14}
+
+
+def _variants(replies: Replies) -> list[dict[str, Any]]:
+    args = list(_get(replies, "variants") or [])
+    found: list[dict[str, Any]] = []
+    for i in range(0, len(args) - 2, 3):
+        name, title, move = (str(a) for a in args[i : i + 3])
+        way = "your groove" if move == "-" else MOVE_WORDS.get(move, move).lower()
+        found.append({"name": name, "title": title, "way": way, "colour": len(found)})
+    return found
+
+
+def _levels(replies: Replies) -> list[str]:
+    args = _get(replies, "levels") or []
+    return [] if not args or args[0] == "-" else [str(a) for a in args]
+
+
+def _phrase_left(bar: int | None) -> int:
+    """The bars from `bar` to the next phrase start."""
+    return PHRASE - (bar or 0) % PHRASE
+
+
+def _bars(n: int) -> str:
+    return _count(n, "bar", "bars")
+
+
+def _cell_text(variants: Sequence[Mapping[str, Any]], cell: tuple[str, str] | None) -> str:
+    if cell is None:
+        return "-"
+    title = next((str(v["title"]) for v in variants if v["name"] == cell[0]), cell[0])
+    return f"{title} · {cell[1]}"
+
+
+def _map(replies: Replies, bar: int | None, playing: bool) -> dict[str, Any] | None:
+    variants = _variants(replies)
+    levels = _levels(replies)
+    if not variants or not levels:
+        return None
+    at = _pair(replies, "at")
+    nxt = _pair(replies, "next")
+    meter = (_get(replies, "meter") or [0, 0]) if playing else [0, 0]
+    bars = _int(_one(replies, "meter-bars")) or 1
+    rows = []
+    for level in reversed(levels):
+        row = []
+        for v in variants:
+            cell = (v["name"], level)
+            state, label = "", ""
+            if cell == at:
+                state, label = "at", "on"
+            elif nxt is not None and cell == nxt and nxt != at:
+                state, label = "next", f"in {_phrase_left(bar)}"
+            row.append({"state": state, "label": label})
+        rows.append({"level": level, "cells": row})
+    return {
+        "variants": variants,
+        "rows": rows,
+        "meter": _int(meter[0]) or 0,
+        "meter_bars": bars,
+        "full": bool(_int(meter[1]) if len(meter) > 1 else 0),
+    }
+
+
+def _status(replies: Replies, variants: Sequence[Mapping[str, Any]], bar: int | None) -> Any:
+    at = _pair(replies, "at")
+    nxt = _pair(replies, "next")
+    if at is None:
+        return {"text": "", "go": False}
+    if nxt is not None and nxt != at and bar is not None:
+        n = _phrase_left(bar)
+        return {"text": f"Band follows in {_bars(n)}: {_cell_text(variants, nxt)}", "go": True}
+    return {"text": f"Band holds: {_cell_text(variants, at)}", "go": False}
+
+
+def _drums(replies: Replies, playing: bool) -> dict[str, Any]:
+    home = _rows(_get(replies, "home-bar")) if playing else None
+    now = _rows(_get(replies, "now")) if playing else None
+    rows = []
+    for role, _letter, label, *_ in _ROLES:
+        steps = []
+        for s in range(STEPS):
+            on = home is not None and s in home[role]
+            hit = now is not None and s in now[role]
+            steps.append({"home": on, "hit": hit, "added": hit and home is not None and not on})
+        rows.append({"role": role, "label": label, "steps": steps})
+    return {"rows": rows, "home_found": home is not None}
+
+
+def _meter(values: Sequence[int | None], line: int | None, up: bool, label: str) -> dict[str, Any]:
+    known = [v for v in values if v is not None]
+    top = max([*known, 2 * line if line is not None else 0, 4])
+    bars = []
+    for v in values:
+        over = v is not None and line is not None and (v >= line if up else v <= line)
+        bars.append({"value": v, "height": (v or 0) / top, "over": over})
+    newest = values[-1] if values else None
+    return {
+        "bars": bars,
+        "value": newest,
+        "line": line,
+        "line_at": line / top if line is not None else None,
+        "label": label,
+        "up": up,
+    }
+
+
+def _meters(replies: Replies, history: History, playing: bool) -> dict[str, Any]:
+    """The meters; HOLD is 0 with no lights unless the band plays (`playing`)."""
+    reads = history.reads[-METER_BARS:]
+    sparse = _one(replies, "down") == "sparse"
+    hold = (_get(replies, "meter") or [0, 0]) if playing else [0, 0]
+    bars = _int(_one(replies, "meter-bars")) or 0
+    return {
+        "variation": _meter([a for a, _ in reads], VARIED_STEPS, True, "▲ varied"),
+        "density": _meter(
+            [h for _, h in reads],
+            _int(_one(replies, "sparse-hits")) if sparse else None,
+            False,
+            "▼ sparse",
+        ),
+        "hold": {
+            "value": _int(hold[0]) or 0,
+            "of": bars,
+            "full": bool(_int(hold[1]) if len(hold) > 1 else 0),
+        },
+    }
+
+
+def _take(
+    history: History, variants: Sequence[Mapping[str, Any]], levels: Sequence[str]
+) -> dict[str, Any]:
+    colour = {str(v["name"]): int(v["colour"]) for v in variants}
+    bars = []
+    for bar, variant, level in history.bars:
+        height = (levels.index(level) + 1) / len(levels) if level in levels else 1.0
+        bars.append(
+            {
+                "bar": bar,
+                "colour": colour.get(variant, len(variants)),
+                "height": height,
+                "phrase": bar % PHRASE == 0,
+                "current": bar == history.bar,
+            }
+        )
+    moved = None
+    if history.moved is not None:
+        bar, why, variant, level = history.moved
+        where = _cell_text(variants, (variant, level))
+        reason = f": {_WHY.get(why, why)}" if why != "-" else ""
+        moved = {
+            "bar": bar,
+            "why": why,
+            "to": where,
+            "colour": colour.get(variant, len(variants)),
+            "text": f"Bar {bar}{reason} → {where}",
+        }
+    return {"bars": bars, "moved": moved}
+
+
+def _notice(mode: str, replies: Replies) -> dict[str, str] | None:
+    if mode == "offline":
+        return {
+            "title": "Engine not answering",
+            "text": "Start the engine with --clock; the screen finds it by itself",
+        }
+    if mode == "other-preset":
+        name = (replies.get("/mpciml/preset") or ["-"])[0]
+        return {"title": "Another preset", "text": f"The engine plays {name}; load play-set"}
+    if mode == "no-set":
+        sets = [str(s) for s in _get(replies, "sets") or []]
+        known = ", ".join(sets) if sets else "none in the data folder's sets/"
+        return {"title": "No set chosen", "text": f"Choose a set with the control set ({known})"}
+    if mode == "needs-clock":
+        return {"title": "No clock", "text": "Start the engine with --clock"}
+    if mode == "stopped":
+        return {"title": "Clock stopped", "text": "Start the clock in the DAW to play"}
+    return None
+
+
+def _mode(replies: Replies, alive: bool) -> str:
+    if not alive:
+        return "offline"
+    preset = replies.get("/mpciml/preset")
+    if not preset or preset[0] != PRESET:
+        return "other-preset"
+    if _one(replies, "set") is None:
+        return "no-set"
+    if _one(replies, "clock") == "needs-clock":
+        return "needs-clock"
+    if _int(_one(replies, "bar")) is None:
+        return "stopped"
+    return "playing"
+
+
+def view(replies: Replies, history: History, alive: bool) -> dict[str, Any]:
+    """Everything the page shows, from the replies kept, the history and whether the
+    engine answers (module docstring)."""
+    mode = _mode(replies, alive)
+    shown = mode in ("needs-clock", "stopped", "playing")
+    playing = mode == "playing"
+    bar = _int(_one(replies, "bar")) if playing else None
+    clock = replies.get("/mpciml/clock") or []
+    bpm = clock[1] if len(clock) > 1 and isinstance(clock[1], int | float) else 0
+    variants = _variants(replies) if shown else []
+    levels = _levels(replies) if shown else []
+    title = _one(replies, "set-title") if shown else None
+    return {
+        "mode": mode,
+        "notice": _notice(mode, replies),
+        "set": str(title) if title is not None else None,
+        "tempo": round(bpm) if bpm and alive else None,
+        "bar": bar,
+        "phrase_bar": bar % PHRASE if bar is not None else None,
+        "phrase": PHRASE,
+        "hears": _hears(replies) if playing else _hears({}),
+        "status": _status(replies, variants, bar) if shown else {"text": "", "go": False},
+        "map": _map(replies, bar, playing) if shown else None,
+        "drums": _drums(replies, playing),
+        "last_bar": last_bar(_get(replies, "read"), _get(replies, "home-bar")) if playing else None,
+        "meters": _meters(replies, history if playing else History(), playing),
+        "take": _take(history, variants, levels) if playing else {"bars": [], "moved": None},
+    }

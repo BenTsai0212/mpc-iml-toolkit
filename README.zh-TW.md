@@ -468,6 +468,10 @@ uv run python -m mpc_iml.webdemo
 [ensemble 的控制項](docs/ensemble.zh-TW.md#ensemble-的控制項)與
 [不需硬體試玩](docs/ensemble.zh-TW.md#不需硬體試玩)。
 
+內建的 preset `play-set`（[RFC 0007](docs/rfcs/0007-a-set-to-play-through.md)）以鼓演奏 Live 中的 set。
+它的畫面是電腦上的一個網頁，顯示樂團聽到什麼、往哪裡去，在 engine 旁以
+`uv run python -m mpc_iml.screen` 啟動：見 [docs/screen.md](docs/screen.md)（英文）。
+
 ## Ableton Live 入門 set
 
 不需對應步驟就能演奏 preset `pressure` 的 Live set（RFC 0003、#104），放在

@@ -618,6 +618,11 @@ The full guide is in [docs/ensemble.md](docs/ensemble.md):
 [the controls](docs/ensemble.md#ensemble-controls) and
 [Try it without hardware](docs/ensemble.md#try-it-without-hardware).
 
+The built-in preset `play-set` ([RFC 0007](docs/rfcs/0007-a-set-to-play-through.md))
+plays a set in Live from the drums. Its screen, a page on your computer that shows what
+the band hears and where it goes, is started beside the engine with
+`uv run python -m mpc_iml.screen`: see [docs/screen.md](docs/screen.md).
+
 ## Ableton Live starter set
 
 A Live set that plays the `pressure` preset with no mapping step (RFC 0003, #104),
