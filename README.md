@@ -2,6 +2,52 @@ English | [繁體中文](README.zh-TW.md)
 
 # mpc-iml-toolkit
 
+Play your finger drums, and a band follows. You play the pads of an Akai MPC Sample;
+the band is a Live set you prepared, with a scene for each part and each version of
+the song. Hold a new feel (half-time, four on the floor, hats in 16ths, playing
+lighter or heavier, playing around your groove) and the band goes to the version you
+tied to it; play a fill at the end of a phrase and it goes up a level, for example
+from the verse to the chorus. A page on your computer shows what the band heard and
+where it is going.
+
+It reads your drums by rules: a move, a fill, or no change
+([RFC 0007](docs/rfcs/0007-a-set-to-play-through.md)). Nothing in it is trained or
+learned, it does not tell which style you play, and it makes no music of its own:
+without a set you prepared, there is nothing to hear. Changes land at the start of a
+phrase of four bars. A fill in the last bar of a phrase lands on the next bar line; a
+new pattern you hold is answered 3 to 6 bars after it begins, depending on where in
+the phrase it begins.
+
+**What you need:** an Akai MPC Sample, a Mac with this repository installed (as in the
+[reference example](#reference-example)), Ableton Live (any edition), and a Live set
+of your own with a set file that describes it.
+
+**Start it**, after preparing the set: the engine with the preset `play-set` and the
+MIDI clock in one terminal; then, in a second terminal, choose your set (`my-set` is
+the name of its file) and start the screen:
+
+```bash
+uv run mpc-iml --no-patch --preset play-set --clock
+```
+
+```bash
+uv run python -c "from pythonosc.udp_client import SimpleUDPClient; SimpleUDPClient('127.0.0.1', 6450).send_message('/mpciml/preset/play-set/set', 'my-set')"
+```
+
+```bash
+uv run python -m mpc_iml.screen
+```
+
+The guide [docs/play-set.md](docs/play-set.md) takes you from an empty Live set to
+playing: the scenes, the set file, connecting Live, playing, the screen, and what to
+do when the band does not follow.
+
+The repository also holds the toolkit this is built on: the IML loop (record
+examples, train, run) and its presets `demo`, `pressure` and `ensemble`; see
+[The toolkit underneath](#the-toolkit-underneath).
+
+## The toolkit underneath
+
 A base toolkit for interactive machine learning (IML) with an Akai MPC Sample and a
 Mac. The MPC is used over USB as a gesture controller (velocity and polyphonic
 aftertouch on the 16 pads) and as an audio interface; models run on the Mac.
@@ -17,11 +63,22 @@ output over OSC to any synthesiser, Max, Pure Data or nn~. See
 [RFC 0001](docs/rfcs/0001-project-charter.md) for the project charter and
 [ADR 0001](docs/adr/0001-technology-choices.md) for the technology choices.
 
+The sections below, from Status on, describe the toolkit and what is built on it.
+
 ## Status
 
 `v0.1.0` is the first release (see the [changelog](CHANGELOG.md)); interfaces may
 still change in 0.x. Phase 1 (Foundation). To try the whole loop, follow the
-[reference example](#reference-example). So far the toolkit has:
+[reference example](#reference-example).
+
+Unreleased: besides what `v0.1.0` has, `main` has the engine and its control
+protocol, with the Pure Data front end, the launch command `uv run mpc-iml` and the
+Max for Live device; the presets `pressure` (with kits and modules) and `ensemble`;
+the Ableton Live starter set; the web demo; the reading of grooves and the trial
+tool; sounds and bands for `ensemble`; and the preset `play-set` with set files and
+its screen.
+
+So far the toolkit has:
 
 - an OSC sender (`mpc_iml.osc`) that follows Wekinator's defaults (`/wek/inputs`
   on port 6448, `/wek/outputs` on port 12000);
@@ -627,7 +684,8 @@ The full guide is in [docs/ensemble.md](docs/ensemble.md):
 [Try it without hardware](docs/ensemble.md#try-it-without-hardware).
 
 The built-in preset `play-set` ([RFC 0007](docs/rfcs/0007-a-set-to-play-through.md))
-plays a set in Live from the drums. Its screen, a page on your computer that shows what
+plays a set in Live from the drums; the guide is [docs/play-set.md](docs/play-set.md).
+Its screen, a page on your computer that shows what
 the band hears and where it goes, is started beside the engine with
 `uv run python -m mpc_iml.screen`: see [docs/screen.md](docs/screen.md).
 

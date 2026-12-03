@@ -2,6 +2,44 @@
 
 # mpc-iml-toolkit
 
+用手指鼓演奏，樂團跟著你。你在 Akai MPC Sample 的 pad 上演奏；樂團是你準備好的 Live
+set，歌曲的每個段落、每個版本各有一個 scene。改變 feel 並 hold 住（half-time、four
+on the floor、16 分音符的 hat、打得較輕或較重、圍繞 groove 變化），樂團就到你為它準備
+的版本；在樂句結尾打一段 fill，樂團就上一個 level，例如從 verse 到 chorus。電腦上的一個
+網頁顯示樂團聽到什麼、往哪裡去。
+
+它依規則讀你的鼓：move、fill 或 no change
+（[RFC 0007](docs/rfcs/0007-a-set-to-play-through.md)，英文）。其中沒有任何東西經過訓練
+或學習，它不判斷你演奏的風格，自己也不產生音樂：沒有你準備的 set，就沒有東西可聽。變化
+在四小節樂句的開頭生效。樂句最後一個小節的 fill 在下一條小節線生效；你 hold 住的新
+pattern 在開始後 3 到 6 個小節得到回應，取決於它從樂句的哪裡開始。
+
+**需要：** Akai MPC Sample、安裝好本 repository 的 Mac（依[參考範例](#參考範例)）、
+Ableton Live（任何版本），以及你自己的 Live set 與描述它的 set 檔。
+
+**啟動**，在準備好 set 之後：在一個終端機以 preset `play-set` 與 MIDI clock 啟動
+engine；再在第二個終端機選擇你的 set（`my-set` 是它的檔名）並啟動畫面：
+
+```bash
+uv run mpc-iml --no-patch --preset play-set --clock
+```
+
+```bash
+uv run python -c "from pythonosc.udp_client import SimpleUDPClient; SimpleUDPClient('127.0.0.1', 6450).send_message('/mpciml/preset/play-set/set', 'my-set')"
+```
+
+```bash
+uv run python -m mpc_iml.screen
+```
+
+指南 [docs/play-set.zh-TW.md](docs/play-set.zh-TW.md) 帶你從空的 Live set 走到演奏：
+scene、set 檔、連接 Live、演奏、畫面，以及樂團沒有跟上時怎麼辦。
+
+本 repository 也包含這一切所依據的工具包：IML 循環（錄製範例、訓練、執行）與它的
+preset `demo`、`pressure` 與 `ensemble`；見[底層的工具包](#底層的工具包)。
+
+## 底層的工具包
+
 用 Akai MPC Sample 與 Mac 做互動式機器學習（IML）的基礎工具包。MPC 透過 USB
 作為手勢控制器（16 個 pad 的力度與 polyphonic aftertouch）與音訊介面；模型在 Mac
 上執行。
@@ -15,10 +53,19 @@
 [RFC 0001](docs/rfcs/0001-project-charter.md)，技術選型見
 [ADR 0001](docs/adr/0001-technology-choices.md)（兩者皆為英文）。
 
+以下從「目前狀態」開始的各節，說明工具包與以它建立的功能。
+
 ## 目前狀態
 
 `v0.1.0` 是第一個版本（見英文的 [changelog](CHANGELOG.md)）；0.x 期間介面仍可能變動。
-第一階段（Foundation）。要試跑整個迴圈，請依[參考範例](#參考範例)操作。目前有：
+第一階段（Foundation）。要試跑整個迴圈，請依[參考範例](#參考範例)操作。
+
+尚未發布：除了 `v0.1.0` 已有的，`main` 另有 engine 與它的控制協定，以及 Pure Data 前端、
+啟動指令 `uv run mpc-iml` 與 Max for Live 裝置；preset `pressure`（含 kit 與 module）與
+`ensemble`；Ableton Live 入門 set；網頁 demo；groove 的讀取與盲測比較工具；`ensemble`
+的聲音與樂團；以及 preset `play-set` 與 set 檔和它的畫面。
+
+目前有：
 
 - 依 Wekinator 預設的 OSC sender（`mpc_iml.osc`；`/wek/inputs` 送到 6448 埠、
   `/wek/outputs` 送到 12000 埠）；
@@ -471,7 +518,8 @@ uv run python -m mpc_iml.webdemo
 [ensemble 的控制項](docs/ensemble.zh-TW.md#ensemble-的控制項)與
 [不需硬體試玩](docs/ensemble.zh-TW.md#不需硬體試玩)。
 
-內建的 preset `play-set`（[RFC 0007](docs/rfcs/0007-a-set-to-play-through.md)）以鼓演奏 Live 中的 set。
+內建的 preset `play-set`（[RFC 0007](docs/rfcs/0007-a-set-to-play-through.md)）以鼓演奏 Live 中的 set；
+指南見 [docs/play-set.zh-TW.md](docs/play-set.zh-TW.md)。
 它的畫面是電腦上的一個網頁，顯示樂團聽到什麼、往哪裡去，在 engine 旁以
 `uv run python -m mpc_iml.screen` 啟動：見 [docs/screen.md](docs/screen.md)（英文）。
 

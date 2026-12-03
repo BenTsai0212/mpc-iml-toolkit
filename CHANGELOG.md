@@ -10,6 +10,48 @@ Until 1.0, interfaces may still change between 0.x releases.
 
 ### Added
 
+- The READMEs open with playing a set from the drums, and a guide in both languages,
+  `docs/play-set.md`, takes a musician from an empty Live set to playing (#341,
+  RFC 0007 step 6, the text).
+- The screen of `play-set` (#330, ADR 0017, RFC 0007 step 5):
+  `python -m mpc_iml.screen` (`--port`, `--engine-port`, `--reply-port`,
+  `--no-browser`) is a front end beside the engine that serves a page on `127.0.0.1`
+  only and controls nothing. Its page **Play** shows what the band hears, the map of
+  the set, the drums against the home bar, the meter and the take; the pages **Pads**
+  and **Live** (#338) show the pads and their roles, and the connections and the
+  scenes with their notes. See `docs/screen.md`.
+- The state of `play-set` for a screen (#328, #331, #334, ADR 0016 amendment): the
+  map of the chosen set, the bar being played and its hits so far, the home bar, what
+  the band hears and how sure, and the hits of every pad, sent after every pad hit
+  too.
+- A set file can name the `home` it is written for, its `time` and four on the floor
+  (#326): the map takes them from the file instead of from the first feel the drums
+  hold.
+- A set file can name the `settings` it is played with (#324): choosing the set
+  applies them, and a setting it does not name goes back to its default. `shift-ms`
+  is not one of them.
+- The engine option `--takes <folder>` keeps each run as a take (#314): a recording of
+  what the engine read and a log of every line it printed, and with a clock input the
+  time stamp of each clock message (#316).
+- The move `varied` (#320, #322): playing around the home bar is a move that a
+  variant may name; it is read against the home bar, found once when the map begins.
+- The preset `play-set` (#304, ADR 0016 amendment, RFC 0007 step 3) plays a set from
+  the drums with `--clock`: at every bar line it reads the bar, gives the map the
+  feel that is held, and sends the start of the next cell as a MIDI note during the
+  last bar of a phrase; a fill is read at step 12 of that bar (#298) and its start
+  sent at once. Controls `set`, the settings of the map, `resend` and `learn-start`.
+  It reads with the set's pad `roles` and the control `role`, and its log and state
+  say what was read (#308); it gains `shift-ms` and `fill-more`, and holds each part
+  of the feel by itself (#310); a bar whose time cannot be read says nothing about
+  the time that is held (#312).
+- The map of a set (#297, #302, `mpc_iml.setmap`, RFC 0007 step 2): where the band is,
+  where it is about to go and why (a move, a fill, a sparse bar, half-time), and the
+  meter, with the settings `down`, `fill-bars`, `fill-hits`, `gate`, `gate-bars`,
+  `half-time`, `meter-bars` and `sparse-hits`; a fill is told from the first bar of a
+  move and from silence (#302). No I/O.
+- The feel of a groove and the moves between two feels (#294,
+  `mpc_iml.grooves.feel`, RFC 0007 step 1): `half-time`, `double-time`,
+  `four-on-the-floor`, `hats-16ths`, `hats-8ths`, `lighter` and `heavier`.
 - Set files (#297, ADR 0016, RFC 0007 step 2): `mpc_iml.sets` reads and checks
   the format `mpc-iml-set`, the layout of a Live set written by the musician
   (levels from the lowest, an optional break, home and up to five neighbour
@@ -86,6 +128,9 @@ Until 1.0, interfaces may still change between 0.x releases.
 
 ### Changed
 
+- With a clock input, the engine opens its own MIDI output for notes when it starts,
+  before the DAW plays, not on the first note (#318): a port that appeared while Live
+  played could stall Live's MIDI clock.
 - The presets `demo` and `pressure` name `patches/mpc-iml.pd` as their front end
   (#66).
 - The preset `pressure` uses `pressure_features` instead of `played_features`
