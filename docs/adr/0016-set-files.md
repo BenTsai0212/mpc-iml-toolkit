@@ -470,3 +470,14 @@ while the clock does not run sends nothing. A hit played just before a bar line,
 the grid places on step 0 of the next bar, is in `now` of that bar, and `shift-ms`
 applies to `now` as to `read`. What `play-set` reads, holds, sends to the DAW and logs
 does not change.
+
+**The hits of every pad (#334).** A page of the pads shows which pad was hit, also a
+pad whose role is `other`, pads 15 and 16, and hits while the clock does not run. After
+`starts` and before `bar` the state replies gain `pad-hits <n1> … <n16>` (for pads 1 to
+16, whatever the bank, the number of hits, velocity above 0, since the preset was
+loaded; a front end lights a pad when its number goes up) and `last-hit <pad>
+<velocity>` (the newest hit, pad 1 to 16; `- -` before the first). The state is sent
+once after every pad hit (`ClockAccess.on_pad`), in any clock status, in place of only
+after a hit that changes `now`; a hit that changes `now` sends it once too. `hears`
+stays the last reply. What `play-set` reads, holds, sends to the DAW and logs does not
+change, and the protocol version stays.

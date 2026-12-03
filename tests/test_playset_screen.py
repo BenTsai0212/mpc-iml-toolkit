@@ -38,6 +38,7 @@ from mpc_iml.setmap import Map, Step
 from mpc_iml.sets import Cell, SetFile, Variant
 
 MAP = ("set-title", "tempo", "channel", "levels", "break", "variants", "starts")
+PADS_HIT = ("pad-hits", "last-hit")
 PLAYING = ("bar", "now", "home-bar", "away", "hits", "hears")
 EMPTY = ["K ................", "S ................", "H ................"]
 HOME_ROWS = ["K x.......x.......", "S ....x.......x...", "H x.x.x.x.x.x.x.x."]
@@ -119,7 +120,7 @@ def test_the_map_changes_when_another_set_is_chosen(folder: Path) -> None:
 
 def test_the_map_replies_come_after_moves_and_before_what_is_played(folder: Path) -> None:
     names = [name for name, _ in Rig(folder).play.state()]
-    assert names[names.index("moves") :] == ["moves", *MAP, *PLAYING]
+    assert names[names.index("moves") :] == ["moves", *MAP, *PADS_HIT, *PLAYING]
 
 
 # What is being played
@@ -185,26 +186,28 @@ def test_now_after_each_hit_of_a_bar(folder: Path) -> None:
     assert all(r["bar"] == [1] for r in rig.reports[before:])
 
 
-def test_a_hit_that_does_not_change_now_sends_nothing(folder: Path) -> None:
+def test_a_hit_that_does_not_change_now_sends_the_state_once(folder: Path) -> None:
+    """#334: a hit on a pad with the role `other` or on pad 16, and a hit while the
+    clock is stopped, send the state too, with `now` as it was."""
     rig = Rig(folder)
     rig.start()
     rig.until(BAR + 1)
     before = len(rig.reports)
     rig.bar(1, {TOM: (2,), PAD16: (3,)})
-    assert len(rig.reports) == before
-    assert rig.state()["now"] == EMPTY
+    assert len(rig.reports) == before + 2
+    assert all(r["now"] == EMPTY for r in rig.reports[before:])
     rig.send(STOP)
+    before = len(rig.reports)
     rig.access.deliver(MidiEvent(rig.t, "note_on", 1, 100, KICK))
-    assert len(rig.reports) == before
+    assert len(rig.reports) == before + 1
+    assert rig.reports[-1]["now"] == ["-"]
 
 
 def test_a_hit_just_before_the_bar_line_is_in_now_of_the_next_bar(folder: Path) -> None:
     rig = Rig(folder)
     rig.start()
     rig.until(2 * BAR - 1)
-    before = len(rig.reports)
     rig.access.deliver(MidiEvent(rig.t, "note_on", 1, 100, KICK))
-    assert len(rig.reports) == before
     assert rig.state()["now"] == EMPTY
     rig.until(2 * BAR + 1)
     assert rig.state()["now"][0] == "K x..............."

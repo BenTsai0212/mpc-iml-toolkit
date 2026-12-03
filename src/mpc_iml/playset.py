@@ -70,10 +70,14 @@ bar last read from the base bar it was read against), `hits` (its number of hits
 given to the map) and `hears` (`hears`: what the band takes the drums for, and how
 sure, 0 to 2; a bar last read whose `time` or `four_on_floor` is not home's and that
 points at no variant points nowhere, so `hears` stays with the held place, #331); each
-is `-` (`hears` `- 0`) when there is nothing to give. The state is
-sent again at every bar line and at an early step as before, and after every pad hit
-that changes `now` (`ClockAccess.on_hit`); a hit with the role `other`, on pad 15 or 16,
-or while the clock does not run sends nothing. A hit placed on step 0 of the next bar
+is `-` (`hears` `- 0`) when there is nothing to give. Between `starts` and `bar` come
+the hits of every pad (#334): `pad-hits` (for pads 1 to 16, whatever the bank, the
+number of hits since the preset was loaded; a front end lights a pad when its number
+goes up) and `last-hit` (the pad, 1 to 16, and velocity of the newest hit; `- -` before
+the first). The state is sent again at every bar line and at an early step as before,
+and once after every pad hit (velocity above 0, `ClockAccess.on_pad`), in any clock
+status: also for a pad whose role is `other`, for pads 15 and 16, and while the clock
+does not run. A hit placed on step 0 of the next bar
 (played just before the bar line, or moved there by `shift-ms`) is in `now` of that bar,
 so the `read` of a bar has the hits `now` showed for it.
 
@@ -134,7 +138,7 @@ from pathlib import Path
 from typing import NamedTuple
 
 from mpc_iml import __version__
-from mpc_iml.clock import SIXTEENTHS, BarStart, ClockAccess, GridHit, StepStart
+from mpc_iml.clock import SIXTEENTHS, BarStart, ClockAccess, GridHit, PadHit, StepStart
 from mpc_iml.content import ContentError
 from mpc_iml.ensemble import DEFAULT_ROLES, ROLES
 from mpc_iml.frames import PADS
@@ -475,6 +479,10 @@ class PlaySet:
         """The bar last read."""
         self._now: list[GridHit] = []
         """The hits (pads 1 to 14, not `other`) placed in the bar being played or later."""
+        self._pad_hits = [0] * PADS
+        """The hits of pads 1 to 16, whatever the bank, since the preset was loaded."""
+        self._last_hit: tuple[int, int] | None = None
+        """The pad (1 to 16) and velocity of the newest hit."""
 
     def controls(self) -> dict[str, ControlHandler]:
         """The preset controls (`/mpciml/preset/play-set/<name>`)."""
@@ -489,13 +497,16 @@ class PlaySet:
         return controls
 
     def attach(self, access: ClockAccess) -> None:
-        """The `Preset.clock` hook: read every bar line and step `EARLY_STEP`."""
+        """The `Preset.clock` hook: read every bar line, step `EARLY_STEP` and every pad
+        hit; the preset is loaded, so no pad has been hit yet."""
         with self._lock:
             self._access = access
             access.shift_ms = float(self.shift_ms)
+            self._pad_hits = [0] * PADS
+            self._last_hit = None
         access.on_bar(self.on_bar)
         access.on_step(self.on_step, EARLY_STEP)
-        access.on_hit(self.on_hit)
+        access.on_pad(self.on_pad)
         if access.scheduler is None:
             self._log(NEEDS_CLOCK)
 
@@ -663,22 +674,25 @@ class PlaySet:
         self._groove = None
         self._read = None
 
-    def on_hit(self, hit: GridHit) -> None:
-        """A pad hit placed on the grid: in `now` (module docstring)."""
+    def on_pad(self, hit: PadHit) -> None:
+        """A pad hit in any clock status: in `pad-hits` and `last-hit`, and in `now`
+        when it is placed on the grid; the state is sent once (module docstring)."""
         with self._lock:
-            changed = self._on_hit(hit)
-        if changed and self._access is not None:
+            if 0 <= hit.pad < PADS:
+                self._pad_hits[hit.pad] += 1
+                self._last_hit = (hit.pad + 1, hit.velocity)
+            if hit.grid is not None:
+                self._on_hit(hit.grid)
+        if self._access is not None:
             self._access.report()
 
-    def _on_hit(self, hit: GridHit) -> bool:
-        """Keep `hit` for `now`; `True` when `now` changed."""
+    def _on_hit(self, hit: GridHit) -> None:
+        """Keep `hit` for `now` (pads 1 to 14, not `other`)."""
         if hit.pad in CONTROL_PADS or not 0 <= hit.pad < len(self.roles):
-            return False
+            return
         if self.roles[hit.pad] == "other":
-            return False
-        before = self._now_rows()
+            return
         self._now.append(hit)
-        return self._now_rows() != before
 
     def _playing(self) -> int | None:
         """The bar being played, `None` while the clock does not run."""
@@ -843,7 +857,10 @@ class PlaySet:
                 ("held", _feel_args(self._held)),
                 ("moves", list(self._moves()) or ["-"]),
             ]
-            return replies + _map_replies(self.set) + self._playing_replies()
+            last: ReplyArgs = list(self._last_hit) if self._last_hit is not None else ["-", "-"]
+            replies += _map_replies(self.set)
+            replies += [("pad-hits", list(self._pad_hits)), ("last-hit", last)]
+            return replies + self._playing_replies()
 
     def _playing_replies(self) -> list[tuple[str, ReplyArgs]]:
         """`bar`, `now`, `home-bar`, `away`, `hits` and `hears` (module docstring)."""

@@ -582,7 +582,7 @@ def test_play_set_state_replies_for_a_screen_arrive_in_order(start: Any, tmp_pat
     replies = front.ask("/mpciml/state/get")
     prefix = "/mpciml/preset/play-set/"
     found = [(a.removeprefix(prefix), args) for a, args in replies if a.startswith(prefix)]
-    found = found[[name for name, _ in found].index("moves") + 1 :][:13]
+    found = found[[name for name, _ in found].index("moves") + 1 :][:15]
     empty = ["K ................", "S ................", "H ................"]
     assert found == [
         ("set-title", ["Test set"]),
@@ -592,6 +592,8 @@ def test_play_set_state_replies_for_a_screen_arrive_in_order(start: Any, tmp_pat
         ("break", ["-"]),
         ("variants", ["home", "Home", "-"]),
         ("starts", [36, 37]),
+        ("pad-hits", [0] * 16),
+        ("last-hit", ["-", "-"]),
         ("bar", [0]),
         ("now", empty),
         ("home-bar", ["-"]),
@@ -599,3 +601,33 @@ def test_play_set_state_replies_for_a_screen_arrive_in_order(start: Any, tmp_pat
         ("hits", ["-"]),
         ("hears", ["listening", 0]),
     ]
+
+
+def test_play_set_sends_the_state_after_a_hit_on_any_pad_with_hears_last(start: Any) -> None:
+    """#334: a hit on pad 16 with the clock not running sends `pad-hits` and
+    `last-hit` before `bar`, and `hears` last."""
+    prefix = "/mpciml/preset/play-set/"
+    front = clocked(
+        start,
+        [hit(0.2, note=51, velocity=70)],
+        preset="play-set",
+        presets=lambda: {"play-set": PLAY_SET},
+    )
+    for _ in range(5):
+        replies = front.replies.until(prefix + "hears")
+        found = [(a.removeprefix(prefix), args) for a, args in replies if a.startswith(prefix)]
+        if dict(found).get("last-hit") == [16, 70]:
+            break
+    names = [name for name, _ in found]
+    assert names[names.index("starts") + 1 :] == [
+        "pad-hits",
+        "last-hit",
+        "bar",
+        "now",
+        "home-bar",
+        "away",
+        "hits",
+        "hears",
+    ]
+    assert dict(found)["pad-hits"] == [0] * 15 + [1]
+    assert dict(found)["last-hit"] == [16, 70]
