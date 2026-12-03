@@ -451,13 +451,16 @@ State replies gain, after `moves`, in this order:
   to give (`hears` `- 0`).
 
 `hears` is a pure function of the feel of the bar last read, the feel that is held, the
-map and its last step. A feel points at the first variant in file order whose move is
-in `moves(home, feel)`, else home. The first rule that applies: `fill 2` while a start
-from `Map.early` is in the bar; `listening 1` (0 when that bar's `time` is `other`)
-while no feel is held; `sparse 2` when the last step goes somewhere for a sparse bar;
-the place the bar last read points at with `1`, when it is another variant than the
-held feel points at (a bar that is not varied and whose `time` is `other` points
-nowhere); else the place the held feel points at with `2`. A place is the move of the
+map and its last step. The held feel points at the first variant in file order whose
+move is in `moves(home, feel)`, else home. The bar last read points at that first
+variant, else at home only when its `time` and `four_on_floor` are home's, else
+nowhere (#331: a bar read as `double` on a set without a double-time variant was
+reported `home 1` while the band was somewhere else). The first rule that applies:
+`fill 2` while a start from `Map.early` is in the bar; `listening 1` (0 when that
+bar's `time` is `other`) while no feel is held; `sparse 2` when the last step goes
+somewhere for a sparse bar; the place the bar last read points at with `1`, when it
+points somewhere and that is another variant than the held feel points at; else the
+place the held feel points at with `2`. A place is the move of the
 variant, or `home`, so a front end finds the variant in `variants` by its move. Words
 for a person ("Half-time?") are the front end's.
 
