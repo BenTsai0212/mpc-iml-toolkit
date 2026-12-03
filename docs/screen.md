@@ -1,6 +1,6 @@
 # The screen of play-set
 
-The screen shows, on one page on your computer, what the built-in preset `play-set`
+The screen shows, on a page on your computer, what the built-in preset `play-set`
 reads from your drums and where the band is going
 ([RFC 0007](rfcs/0007-a-set-to-play-through.md) step 5,
 [ADR 0017](adr/0017-the-screen-of-play-set.md)). It is made for playing, not for
@@ -48,6 +48,12 @@ first (start the engine with `--no-patch`).
 
 ## What it shows
 
+The page has three tabs at the top: **Play**, **Pads** and **Live** (keys 1, 2 and 3).
+The browser remembers the one you chose. The tempo, the bar and the lights of the
+phrase stay at the top on every page.
+
+### Play
+
 - **The band hears**: what the band takes your drums for, and how sure it is (one
   light: "heard once"; two: "sure"). "On your groove", "Coming back?", "Playing
   around", "Starting to play?", the move ("Half-time", "Four on the floor", …, with a
@@ -80,3 +86,38 @@ first (start the engine with `--no-patch`).
 When there is less to show, the page says why: the engine does not answer, another
 preset is loaded, no set is chosen, the engine has no clock (`--clock`), or the clock
 is not running (the map and the set are shown, the drums are empty).
+
+### Pads
+
+- **MPC pads**: the sixteen pads as on the controller (pad 1 bottom left, pad 16 top
+  right), each with its number and what it is by the roles in use: Kick, Snare or Hat
+  (read by the band), Free (yours: the band does not read it), and pads 15 and 16,
+  which are never read. A pad lights for a moment each time it is hit, whatever its
+  role and whether or not the clock runs. Nothing lights for the hits made before the
+  page connected.
+- **What each pad is**: the pads of each role in words ("Kick: pad 1", "Free: pads
+  4–14", "15–16: never read"). The roles come from the set file, or the defaults when
+  it names none, and change with the control `role` as before.
+- **What the band reads from them**: the three rows of your drums, as on Play.
+
+### Live
+
+- **Connections**, each with a light (green: up; amber: needs attention; dark: off)
+  and one line:
+  - the engine: answering, or not;
+  - the MPC pads: the newest hit (pad and velocity), the light blinking on each hit;
+    with an engine that reports its input port, also that port, or what it waits for;
+  - the clock from Live: running (with the bar), stopped, waiting, lost, or that the
+    engine was started without `--clock`;
+  - the tempo: Live's and the set's; amber when they differ by more than half a BPM,
+    unknown while Live sends no clock;
+  - the set: its title and name, or that none is chosen with the names there are;
+    amber when set files were skipped;
+  - the starts: the MIDI channel they go out on.
+- **Scenes in Live**: the map of the set (variants by levels, the highest on top, and
+  the break below when the set has one), each cell with the note that starts it, and
+  the cell the band is in. The engine cannot see inside Live: the page shows what the
+  engine sent, not which scene Live plays.
+
+Live is drawn whatever is missing (no engine, another preset, no set, no clock): that
+is when you read it. Neither page changes anything in the engine.
