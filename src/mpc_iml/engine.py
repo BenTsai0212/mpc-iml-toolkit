@@ -255,6 +255,17 @@ def _transition(state: PadState, frame: Frame, t: float) -> list[Event]:
     return events
 
 
+class _ControlServer(BlockingOSCUDPServer):
+    """The control server; calls `on_turn` on each turn of `serve_forever`."""
+
+    on_turn: Callable[[], None] | None = None
+
+    def service_actions(self) -> None:
+        on_turn = self.on_turn
+        if on_turn is not None:
+            on_turn()
+
+
 class Engine:
     """The IML loop behind the ADR 0004 control protocol.
 
@@ -271,7 +282,13 @@ class Engine:
     own (`mpc-iml`, or `midi_port`) when the preset has none; with `clock`,
     `start()` opens that port, before the DAW plays (#318). A `LiveSource` source is
     opened by `start()`, and its status changes are sent as `/mpciml/input` (#335); it
-    never opens a port the engine made (`mpc-iml`, for example).
+    never opens a port the engine made (`mpc-iml`, for example). Without a looking
+    thread of its own (`look_interval=None`), the loop of `serve_forever()` makes it
+    look about once a second (`LiveSource.tick()`).
+
+    Call `start()` and `serve_forever()` on one thread. On macOS that thread must be
+    the first in the process to use MIDI, or a controller plugged in later is not
+    seen: a process lists the new device only on that thread (measured on #337).
     """
 
     def __init__(
@@ -320,7 +337,7 @@ class Engine:
         self._trained = False
         self._train_thread: threading.Thread | None = None
         self._input_thread: threading.Thread | None = None
-        self._server: BlockingOSCUDPServer | None = None
+        self._server: _ControlServer | None = None
         self._serving = False
         self._midi: list[MidiCcSender] = []
         self._midi_outputs: list[MidiCcOutput] = []
@@ -424,13 +441,16 @@ class Engine:
             )
         dispatcher = Dispatcher()
         dispatcher.set_default_handler(self.handle)
-        self._server = BlockingOSCUDPServer((self._host, self._control_port), dispatcher)
+        self._server = _ControlServer((self._host, self._control_port), dispatcher)
+        self._server.on_turn = self._on_turn
         if self._source is not None:
             self._input_thread = threading.Thread(target=self._read_input, daemon=True)
             self._input_thread.start()
 
     def serve_forever(self) -> None:
-        """Handle control messages until `close()` (or Ctrl-C in this thread)."""
+        """Handle control messages until `close()` (or Ctrl-C in this thread); each
+        turn of the loop (every 0.05 s at most) also lets a live source look for the
+        MPC (#335). Call it on the thread that called `start()`."""
         if self._server is None:
             raise RuntimeError("call start() first")
         self._serving = True
@@ -925,8 +945,19 @@ class Engine:
             names.append(CLOCK_PORT_NAME)
         return names
 
+    def _on_turn(self) -> None:
+        """A turn of the serving loop: a live source without a looking thread of its
+        own looks when a second has passed (#335). Never raises, so serving goes on."""
+        source = self._source
+        if not isinstance(source, LiveSource):
+            return
+        try:
+            source.tick()
+        except Exception as error:
+            self._log(f"MPC input: {error!r}")
+
     def _input_changed(self, status: str, text: str) -> None:
-        """The live source found or lost the MPC (on its looking thread)."""
+        """The live source found or lost the MPC (on the thread that looks)."""
         self._send("input", status, text)
 
     def _preset_state(self) -> None:
@@ -1462,7 +1493,7 @@ def run(args: argparse.Namespace, on_started: Callable[["Engine"], None] | None 
     if args.replay:
         source = ReplaySource(args.replay, realtime=True)
     else:
-        source = LiveSource(port_match=args.port, wait=True)
+        source = LiveSource(port_match=args.port, wait=True, look_interval=None)
     try:
         engine = Engine(
             args.data,

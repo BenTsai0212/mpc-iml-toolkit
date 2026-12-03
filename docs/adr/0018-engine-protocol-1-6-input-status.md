@@ -29,12 +29,30 @@ No front end can tell either: the protocol has no reply about the gesture input.
 
 ### 2. How it notices
 
-- **A thread looks at the system's input ports about once a second, each time with
-  a new backend object (chosen).** A port that is no longer listed is lost; the
-  first port that matches is opened. A new `rtmidi.MidiIn` for each look sees a
-  device plugged in later, which an object made earlier may not. Looking happens
-  outside the lock that reading holds, so a hit that arrives during a look is
-  stamped as early as before.
+- **The thread that serves control messages looks at the system's input ports about
+  once a second, each time with a new backend object (chosen).** A port that is no
+  longer listed is lost; the first port that matches is opened. The loop of
+  `serve_forever` already turns every 0.05 s (`socketserver` calls
+  `service_actions` on each turn); from there the engine asks the source to look
+  when a second has passed. Looking happens outside the lock that reading holds, so
+  a hit that arrives during a look is still read and stamped on the input thread as
+  early as before.
+- A thread of the source's own looks (the first version of #337): on macOS it never
+  sees a controller plugged in later. A process lists a device plugged in later
+  only when it asks on the thread that first used MIDI in the process; a new
+  backend object for each look does not change that. Measured on the same machine
+  with `python-rtmidi` (a virtual output opened first on the main thread, as the
+  engine does, then a new `MidiIn` and `get_ports()` once a second, the controller
+  plugged in during the run):
+
+  ```text
+  looking on another thread:  0 ['IAC bus', 'probe']
+                              RESULT thread list changed: False
+  looking on the main thread: 0 ['IAC bus', 'probe']
+                              9 ['IAC bus', 'MPC Sample', 'probe']
+                              RESULT main list changed: True
+  ```
+
 - Look where messages are read: a slow look (CoreMIDI can take tens of
   milliseconds) would delay the stamp of a hit.
 - Device notifications from the MIDI library: `python-rtmidi` has none.
@@ -81,6 +99,13 @@ Versioning). There is no new message, error code, state rule or port.
   is unchanged.
 - While waiting the engine looks about once a second (`LOOK_INTERVAL`); when a port
   matches it opens it, logs `MPC input: reading '<name>'`, and reads it from then on.
+- **Where it looks.** The first look is in `start()`; every later one is on the
+  thread that serves control messages, from the loop of `serve_forever`, about once
+  a second however often the loop turns. The engine's live source has no thread of
+  its own (`look_interval=None`). `start()` and `serve_forever()` are called on one
+  thread, and on macOS that thread must be the first in the process to use MIDI
+  (`run()` does so: the main thread), or a controller plugged in later is not seen.
+  A look that raises is logged once and serving goes on.
 - **Never its own ports.** The engine's port for notes is called `mpc-iml`, which
   contains `MPC`, and once it is open the system lists it among the input ports.
   Each look leaves out the ports the engine makes, by the names it gives them at

@@ -10,15 +10,19 @@ to produce frames on time even when no MIDI arrives.
 1 ms when no message is pending, and `t` is the time a message is received, in
 seconds since the source was opened. By default `open()` raises `PortNotFoundError`
 when no port matches (`record`, `demo`, `trial`). With `wait=True` (the engine,
-#335) it opens without the MPC and a thread looks at the system's input ports about
-once a second (`LOOK_INTERVAL`), each time with a new backend: it opens the first
+#335) it opens without the MPC and looks at the system's input ports about once a
+second (`LOOK_INTERVAL`), each time with a new backend: it opens the first
 matching port, and when the open port is no longer listed it closes it, releases the
 pads that were down (note-offs stamped then) and waits again. A look leaves out the
 ports the process itself made (`leave_out`: the engine's `mpc-iml` port for notes,
 for example, whose name contains `MPC`), by their names at that moment. `t` keeps the clock
 the source started on, so events before and after a reconnect share one time base;
 looking never holds up reading, and `status` (`ok` and the port, or `waiting` and the
-text looked for) goes to a listener whenever it changes.
+text looked for) goes to a listener whenever it changes. Who looks: a thread of the
+source's own (`look_interval`), or, with `look_interval=None`, whoever calls `tick()`.
+On macOS a process sees a device plugged in later only when it lists the ports on the
+thread that first used MIDI in the process (measured on #337), so the engine looks
+from the thread that serves control messages, never from a thread of the source.
 
 `ClockInput` reads MIDI clock from a DAW for `mpc_iml.clock` (ADR 0008): by default
 on a virtual input port `mpc-iml clock`, with an rtmidi callback on its own thread so
@@ -268,7 +272,10 @@ class LiveSource:
     `PortNotFoundError`. `wait=True` (#335): `open()` never raises for a missing port;
     each look makes a new backend with `backends`, so it sees the ports there are at
     that moment, and leaves out the ports `leave_out()` names then. With
-    `look_interval` `None` no thread looks: call `look()` (tests). Lines go to `log`;
+    `look_interval` `None` no thread looks: call `tick()` often (it looks once every
+    `LOOK_INTERVAL` seconds of `clock`) or `look()`. On macOS only the thread that
+    first used MIDI in the process sees a device plugged in later, so the engine
+    uses `look_interval=None` and ticks from that thread (#335). Lines go to `log`;
     `listen()` sets a callback for status changes.
     """
 
@@ -306,6 +313,7 @@ class LiveSource:
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
         self._look_error: str | None = None
+        self._last_look: float | None = None
 
     @property
     def realtime(self) -> bool:
@@ -323,8 +331,8 @@ class LiveSource:
         return ("ok", name) if name is not None else ("waiting", self._port_match)
 
     def listen(self, on_status: Callable[[str, str], None] | None) -> None:
-        """Call `on_status(status, text)` whenever `status` changes (on the looking
-        thread; `wait=True` only)."""
+        """Call `on_status(status, text)` whenever `status` changes (on the thread
+        that looks; `wait=True` only)."""
         self._on_status = on_status
 
     def leave_out(self, own: Callable[[], Iterable[str]]) -> None:
@@ -378,10 +386,34 @@ class LiveSource:
         while none is open, or close the open one when it is no longer listed."""
         self._look(first=False)
 
+    def tick(self) -> None:
+        """Look when `LOOK_INTERVAL` seconds of `clock` have passed since the last
+        look, for a source with `wait=True` and no looking thread of its own; else do
+        nothing. A look that raises is logged once and not raised, so the caller (the
+        engine's serving loop) goes on."""
+        if not self._wait or self._thread is not None or self._start is None:
+            return
+        last = self._last_look
+        if last is not None and self._clock() - last < LOOK_INTERVAL:
+            return
+        self._safe_look()
+
+    def _safe_look(self) -> None:
+        try:
+            self.look()
+        except Exception as error:
+            text = repr(error)
+            if text != self._look_error:
+                self._log(f"MPC input: cannot look at the MIDI input ports: {text}")
+            self._look_error = text
+        else:
+            self._look_error = None
+
     def _look(self, first: bool) -> None:
         with self._look_lock:
             if self._start is None:
                 return
+            self._last_look = self._clock()
             backend = self._backends()
             try:
                 names = backend.port_names()
@@ -421,6 +453,8 @@ class LiveSource:
     def _lose(self, name: str) -> None:
         """Close the port that is gone and queue a note-off for every pad down."""
         with self._read_lock:
+            if self._start is None:
+                return
             backend, self._backend, self._port_name = self._backend, None, None
             if backend is not None:
                 backend.close()
@@ -447,15 +481,7 @@ class LiveSource:
         interval = self._look_interval
         assert interval is not None
         while not self._stop.wait(interval):
-            try:
-                self.look()
-            except Exception as error:
-                text = repr(error)
-                if text != self._look_error:
-                    self._log(f"MPC input: cannot look at the MIDI input ports: {text}")
-                self._look_error = text
-            else:
-                self._look_error = None
+            self._safe_look()
 
     def now(self) -> float:
         """Seconds since the source was opened (the `t` of an event received now)."""
@@ -551,6 +577,7 @@ class LiveSource:
             self._start = None
             self._injected.clear()
             self._down.clear()
+            self._last_look = None
             if self._wait:
                 self._backend = None
                 self._port_name = None

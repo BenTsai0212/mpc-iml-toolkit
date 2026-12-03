@@ -1,12 +1,15 @@
 """Engine protocol 1.6: the engine waits for the MPC and says which (ADR 0018, #335).
 
-The MPC is the fake MIDI system of `test_sources_wait.py`; the looking thread is off,
-so each test calls `look()` when it plugs or unplugs the port. MIDI clock comes from
+The MPC is the fake MIDI system of `test_sources_wait.py`; the source has no looking
+thread (as in `run()`), so the engine's serving loop looks once a second of the
+source's clock, and tests that keep that clock still call `look()` when they plug or
+unplug the port. MIDI clock comes from
 the fake DAW of `test_engine_clock.py`, on the source's clock, which only the test
 moves.
 """
 
 import dataclasses
+import threading
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -15,7 +18,7 @@ from typing import Any
 import test_engine
 from test_engine import HOLD, TIMEOUT, LoopingReplay
 from test_engine_clock import INTERVAL, START, TICK, FakeMidiOut, clocked, daw, with_hook
-from test_sources_wait import MPC, FakeSystem
+from test_sources_wait import MPC, FakeInput, FakeSystem
 
 from mpc_iml.clock import ClockAccess, GridHit
 from mpc_iml.demo import PRESET as DEMO
@@ -247,8 +250,11 @@ def test_run_starts_without_the_mpc(monkeypatch: Any, tmp_path: Path, capsys: An
     system = FakeSystem("IAC Driver Bus 1")
 
     class Waiting(LiveSource):
-        def __init__(self, port_match: str, wait: bool) -> None:
-            super().__init__(port_match, wait=wait, backends=system.backend)
+        def __init__(self, port_match: str, wait: bool, look_interval: float | None) -> None:
+            assert look_interval is None
+            super().__init__(
+                port_match, wait=wait, backends=system.backend, look_interval=look_interval
+            )
 
     monkeypatch.setattr(engine_module, "LiveSource", Waiting)
     seen: list[tuple[str, str]] = []
@@ -267,3 +273,74 @@ def test_run_starts_without_the_mpc(monkeypatch: Any, tmp_path: Path, capsys: An
     out, err = capsys.readouterr()
     assert "no MIDI input port contains 'MPC'; waiting for one" in err
     assert "(protocol 1.6) listening" in out
+
+
+def test_the_serving_loop_looks_and_the_source_has_no_thread(start: Any) -> None:
+    system = FakeSystem("IAC Driver Bus 1")
+    clock = SetClock()
+    source, lines = live(system, clock)
+    front = start(source)
+    assert not [t for t in threading.enumerate() if t.name == "mpc-iml input"]
+    assert len(system.made) == 1
+    system.ports.append(MPC)
+    time.sleep(0.3)
+    assert len(system.made) == 1
+    assert source.status == ("waiting", "MPC")
+    clock.now = 1.0
+    assert front.expect("/mpciml/input") == ["ok", MPC]
+    assert lines[-1] == f"MPC input: reading {MPC!r}"
+    time.sleep(0.3)
+    assert len(system.made) == 2
+    system.unplug()
+    clock.now = 2.0
+    assert front.expect("/mpciml/input") == ["waiting", "MPC"]
+    assert system.open_now == 0
+    time.sleep(0.3)
+    assert len(system.made) == 3
+
+
+def test_a_look_that_raises_does_not_stop_the_engine_serving(start: Any) -> None:
+    system = FakeSystem()
+    failing = [False]
+
+    def backends() -> FakeInput:
+        if failing[0]:
+            raise OSError("no MIDI service")
+        return system.backend()
+
+    clock = SetClock()
+    lines: list[str] = []
+    source = LiveSource(
+        wait=True, backends=backends, clock=clock, look_interval=None, log=lines.append
+    )
+    front = start(source)
+    failing[0] = True
+    for second in range(1, 4):
+        clock.now = float(second)
+        assert input_after_clock(front.ask("/mpciml/state/get")) == ["waiting", "MPC"]
+        time.sleep(0.1)
+    failed = [line for line in lines if "cannot look" in line]
+    assert failed == ["MPC input: cannot look at the MIDI input ports: OSError('no MIDI service')"]
+    failing[0] = False
+    system.ports.append(MPC)
+    clock.now = 4.0
+    assert front.expect("/mpciml/input") == ["ok", MPC]
+
+
+def test_close_during_a_look_of_the_serving_loop(start: Any) -> None:
+    system = FakeSystem()
+    clock = SetClock()
+    source, _ = live(system, clock)
+    front = start(source)
+    system.ports.append(MPC)
+    system.gate = threading.Event()
+    clock.now = 1.0
+    assert system.looking.wait(TIMEOUT)
+    closing = threading.Thread(target=front.engine.close)
+    closing.start()
+    time.sleep(0.05)
+    system.gate.set()
+    closing.join(TIMEOUT)
+    assert not closing.is_alive()
+    assert source.done()
+    assert system.open_now == 0

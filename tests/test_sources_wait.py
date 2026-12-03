@@ -399,3 +399,105 @@ def test_alsa_names_of_own_ports_are_left_out() -> None:
     source.open()
     assert source.status == ("waiting", "MPC")
     source.close()
+
+
+def test_tick_looks_once_a_second_of_the_clock_however_often_it_is_called() -> None:
+    system = FakeSystem()
+    clock = FakeClock()
+    source, _, changes = waiting(system, clock)
+    source.open()
+    assert len(system.made) == 1
+    for _ in range(50):
+        source.tick()
+    clock.now = 0.95
+    source.tick()
+    assert len(system.made) == 1
+    system.ports.append(MPC)
+    clock.now = 1.0
+    for _ in range(50):
+        source.tick()
+    assert len(system.made) == 2
+    assert changes == [("ok", MPC)]
+    system.unplug()
+    clock.now = 1.5
+    source.tick()
+    assert source.status == ("ok", MPC)
+    clock.now = 2.0
+    source.tick()
+    assert changes == [("ok", MPC), ("waiting", "MPC")]
+    assert len(system.made) == 3
+    source.close()
+    source.tick()
+    assert len(system.made) == 3
+
+
+def test_tick_does_nothing_with_a_looking_thread_or_without_wait() -> None:
+    system = FakeSystem()
+    clock = FakeClock()
+    source = LiveSource(wait=True, backends=system.backend, clock=clock, log=lambda _: None)
+    source.open()
+    made = len(system.made)
+    clock.now = 5.0
+    source.tick()
+    assert len(system.made) == made
+    source.close()
+    plain = LiveSource(backend=FakeBackend([MPC]), clock=clock)
+    plain.open()
+    plain.tick()
+    plain.close()
+
+
+def test_a_failing_tick_is_logged_once_and_not_raised() -> None:
+    system = FakeSystem()
+    clock = FakeClock()
+    failing = [False]
+
+    def backends() -> FakeInput:
+        if failing[0]:
+            raise OSError("no MIDI service")
+        return system.backend()
+
+    lines: list[str] = []
+    source = LiveSource(
+        wait=True, backends=backends, clock=clock, look_interval=None, log=lines.append
+    )
+    source.open()
+    failing[0] = True
+    for second in range(1, 4):
+        clock.now = float(second)
+        source.tick()
+    failed = [line for line in lines if "cannot look" in line]
+    assert failed == ["MPC input: cannot look at the MIDI input ports: OSError('no MIDI service')"]
+    failing[0] = False
+    system.ports.append(MPC)
+    clock.now = 4.0
+    source.tick()
+    assert source.status == ("ok", MPC)
+    source.close()
+
+
+@pytest.mark.parametrize("plugged", [False, True])
+def test_close_during_a_look_leaves_nothing_open(plugged: bool) -> None:
+    system = FakeSystem(MPC) if plugged else FakeSystem()
+    clock = FakeClock()
+    source, _, changes = waiting(system, clock)
+    source.open()
+    if plugged:
+        system.unplug()
+    else:
+        system.ports.append(MPC)
+    system.gate = threading.Event()
+    clock.now = 1.0
+    looking = threading.Thread(target=source.tick)
+    looking.start()
+    assert system.looking.wait(TIMEOUT)
+    closing = threading.Thread(target=source.close)
+    closing.start()
+    system.gate.set()
+    looking.join(TIMEOUT)
+    closing.join(TIMEOUT)
+    assert not looking.is_alive() and not closing.is_alive()
+    assert source.done()
+    assert source.status == ("waiting", "MPC")
+    assert system.open_now == 0
+    assert all(b.closed for b in system.made if b.opened is not None)
